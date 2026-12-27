@@ -164,8 +164,6 @@ my-notes/
 **/.env
 **/.env.*
 !**/.env.example
-.env
-.env.*
 
 # Local databases
 *.db

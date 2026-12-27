@@ -1,24 +1,26 @@
 # regula
 
-Regula is an AI-powered policy and data copilot built on Swedish public regulations and statistics, designed to demonstrate production-grade RAG, tool integration, and governance-focused AI architecture.
+> **Status: paused, work in progress.** Built: accounts, sessions and per-user quotas on PostgreSQL. Not built yet: RAG, document ingestion, the SCB integration, evaluation and logging. Those packages are placeholders.
+
+Regula is meant to become a policy and data copilot for Swedish public regulations and statistics.
 
 ## Monorepo Structure
 
 This project is organized as a public monorepo using pnpm workspaces:
 
-- **apps/api**: Backend service (AI orchestration, RAG, SCB tool integration, auth, quotas)
-- **apps/web**: Next.js/React frontend application (demo/UI layer)
+- **apps/api**: Backend service. Auth, sessions, settings and quotas are built
+- **apps/web**: Next.js/React frontend. A status page and a simple auth page
 - **packages/config**: Configuration loader with validation
 - **packages/shared**: Shared types and utilities
-- **packages/rag**: RAG retrieval layer
-- **packages/ingestion**: AFS document ingestion pipeline
-- **packages/scb**: SCB API tool integration
-- **packages/observability**: Logging and tracing
-- **packages/evals**: Evaluation framework
+- **packages/rag**: RAG retrieval layer (placeholder)
+- **packages/ingestion**: Document ingestion for AFS, the Swedish work environment regulations (placeholder)
+- **packages/scb**: SCB (Statistics Sweden) API integration (placeholder)
+- **packages/observability**: Logging and tracing (placeholder)
+- **packages/evals**: Evaluation framework (placeholder)
 
 ## Tech Stack
 
-- **Database**: PostgreSQL + pgvector (local via Docker, production via managed Postgres)
+- **Database**: PostgreSQL + pgvector (local via Docker)
 - **Backend**: Node.js + TypeScript
 - **Frontend**: Next.js + React + styled-components
 - **Monorepo**: pnpm workspaces
@@ -62,7 +64,6 @@ pnpm -r build
 5. **Run database migrations:**
 
 ```bash
-pnpm --filter @regula/api db:generate
 pnpm --filter @regula/api db:migrate
 ```
 
