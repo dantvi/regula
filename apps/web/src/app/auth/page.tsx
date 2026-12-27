@@ -18,7 +18,7 @@ export default function AuthPage() {
     const res = await fetch(`${API}/auth/me`, { credentials: "include" });
     if (res.ok) {
       const data = await res.json();
-      setUser(data);
+      setUser(data.user);
     } else {
       setUser(null);
     }
@@ -43,7 +43,7 @@ export default function AuthPage() {
       setError(data?.error?.code || String(res.status));
       return;
     }
-    setUser(data);
+    setUser(data.user);
     setPassword("");
   }
 
@@ -95,7 +95,7 @@ export default function AuthPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                minLength={action === "register" ? 8 : 1}
+                minLength={action === "register" ? 10 : 1}
               />
             </label>
           </div>
