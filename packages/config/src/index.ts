@@ -6,6 +6,7 @@ dotenvConfig({ path: envFile });
 
 export interface Config {
   nodeEnv: string;
+  logLevel: string;
   port: number;
   databaseUrl: string;
   quotaPeriodDays: number;
@@ -42,6 +43,7 @@ export function loadConfig(): Config {
 
   return {
     nodeEnv,
+    logLevel: process.env.LOG_LEVEL || "info",
     port,
     databaseUrl,
     quotaPeriodDays,

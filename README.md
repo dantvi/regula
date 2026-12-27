@@ -1,6 +1,6 @@
 # regula
 
-> **Status: paused, work in progress.** Built: accounts, sessions and per-user quotas on PostgreSQL. Not built yet: RAG, document ingestion, the SCB integration, evaluation and logging. Those packages are placeholders.
+> **Status: paused, work in progress.** Built: accounts, sessions, per-user quotas on PostgreSQL and structured logging. Not built yet: RAG, document ingestion, the SCB integration and evaluation. Those packages are placeholders.
 
 Regula is meant to become a policy and data copilot for Swedish public regulations and statistics.
 
@@ -15,7 +15,7 @@ This project is organized as a public monorepo using pnpm workspaces:
 - **packages/rag**: RAG retrieval layer (placeholder)
 - **packages/ingestion**: Document ingestion for AFS, the Swedish work environment regulations (placeholder)
 - **packages/scb**: SCB (Statistics Sweden) API integration (placeholder)
-- **packages/observability**: Logging and tracing (placeholder)
+- **packages/observability**: Structured JSON logging. Tracing is not built
 - **packages/evals**: Evaluation framework (placeholder)
 
 ## Tech Stack
@@ -78,6 +78,22 @@ pnpm --filter @regula/api dev
 ```bash
 pnpm --filter @regula/web dev
 ```
+
+### Tests
+
+With the database running and the packages built (steps 3 and 4 above):
+
+```bash
+pnpm test
+```
+
+The API tests create their own temporary databases on the server in `DATABASE_URL` and drop them afterwards. They do not touch the data in your development database.
+
+### Logging
+
+The API writes one JSON object per line to stdout, and errors to stderr. Set `LOG_LEVEL` in `.env` to `debug`, `info` (default), `warn`, `error` or `silent`. Health checks are logged at `debug`.
+
+Every response has an `X-Request-Id` header that matches `request_id` in the log. Passwords, cookies and session tokens are redacted, and query strings are not logged.
 
 ### Database Management
 

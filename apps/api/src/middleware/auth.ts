@@ -18,7 +18,12 @@ export function getSessionTokenFromCookie(req: IncomingMessage): string | null {
   const cookieHeader = req.headers.cookie;
   if (!cookieHeader) return null;
   const match = cookieHeader.match(COOKIE_REGEX);
-  return match ? decodeURIComponent(match[1].trim()) : null;
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1].trim());
+  } catch {
+    return null; // Malformed percent-encoding
+  }
 }
 
 export async function loadAuth(
