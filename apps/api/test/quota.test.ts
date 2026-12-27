@@ -74,6 +74,26 @@ test("parallel requests in a period cannot exceed the limit", async () => {
   assert.equal(results.filter((r) => r.status === 429).length, 6);
 });
 
+test("parallel first requests share one period", async () => {
+  for (let round = 0; round < 5; round++) {
+    const email = `first-parallel-${round}@example.com`;
+    const cookie = await api.register(email);
+    const [patches, tokens] = await Promise.all([
+      Promise.all(Array.from({ length: 6 }, () => patchLanguage(cookie))),
+      Promise.all(Array.from({ length: 3 }, () => addTokens(cookie, 50, 0))),
+      api.request("GET", "/usage/me", { cookie }),
+    ]);
+    assert.equal(patches.filter((r) => r.status === 200).length, 2);
+    assert.equal(tokens.filter((r) => r.status === 200).length, 2);
+    const { rows } = await api.query(
+      `SELECT requests_used, tokens_used FROM usage_periods
+       WHERE user_id = (SELECT id FROM users WHERE email = $1)`,
+      [email],
+    );
+    assert.deepEqual(rows, [{ requests_used: 2, tokens_used: 100 }]);
+  }
+});
+
 test("an ended period is replaced by a new one", async () => {
   const cookie = await api.register("renew@example.com");
   await patchLanguage(cookie);

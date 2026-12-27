@@ -63,6 +63,21 @@ test("register rejects an email that is taken, ignoring case", async () => {
   assert.equal(res.body.error.code, "auth.email_taken");
 });
 
+test("parallel registrations of one email create one account", async () => {
+  const results = await Promise.all(
+    Array.from({ length: 4 }, () =>
+      api.request("POST", "/auth/register", {
+        body: { email: "race@example.com", password: PASSWORD },
+      }),
+    ),
+  );
+  assert.deepEqual(results.map((r) => r.status).sort(), [201, 409, 409, 409]);
+  for (const res of results.filter((r) => r.status === 409)) {
+    assert.equal(res.body.error.code, "auth.email_taken");
+    assert.equal(res.setCookie, null);
+  }
+});
+
 test("login works with the right password only", async () => {
   await api.register("login@example.com");
   const ok = await api.request("POST", "/auth/login", {

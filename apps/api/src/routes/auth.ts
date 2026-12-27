@@ -104,14 +104,16 @@ export async function handleRegister(
       preferredLanguage,
       status: "active",
     })
+    .onConflictDoNothing({ target: users.email })
     .returning({
       id: users.id,
       email: users.email,
       preferredLanguage: users.preferredLanguage,
     });
 
+  // Another request registered the email after the check above
   if (!inserted) {
-    sendError(res, 500, "system.internal");
+    sendError(res, 409, "auth.email_taken");
     return;
   }
 

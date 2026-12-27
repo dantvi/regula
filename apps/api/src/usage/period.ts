@@ -1,16 +1,31 @@
 import { getDb } from "../db";
-import { usagePeriods } from "../db/schema";
+import { usagePeriods, users } from "../db/schema";
 import { and, eq, gte, lte } from "drizzle-orm";
 import { loadConfig } from "@regula/config";
 
-export async function ensureCurrentUsagePeriod(userId: string): Promise<void> {
-  const config = loadConfig();
-  const db = getDb();
-  const now = new Date();
-  const periodEnd = new Date(now);
-  periodEnd.setDate(periodEnd.getDate() + config.quotaPeriodDays);
+type Transaction = Parameters<
+  Parameters<ReturnType<typeof getDb>["transaction"]>[0]
+>[0];
 
-  const existing = await db
+/**
+ * Returns the user's current usage period, creating it if there is none.
+ * The user stays locked until the transaction ends, so parallel requests
+ * cannot create two periods or count from the same value.
+ */
+export async function lockCurrentUsagePeriod(
+  tx: Transaction,
+  userId: string,
+): Promise<typeof usagePeriods.$inferSelect> {
+  // The period row cannot be the lock, since it may not exist yet
+  await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.id, userId))
+    .for("no key update");
+
+  // Read the time after the wait, or a period created meanwhile is missed
+  const now = new Date();
+  const [existing] = await tx
     .select()
     .from(usagePeriods)
     .where(
@@ -21,16 +36,28 @@ export async function ensureCurrentUsagePeriod(userId: string): Promise<void> {
       ),
     )
     .limit(1);
+  if (existing) return existing;
 
-  if (existing.length > 0) return;
+  const config = loadConfig();
+  const periodEnd = new Date(now);
+  periodEnd.setDate(periodEnd.getDate() + config.quotaPeriodDays);
 
-  await db.insert(usagePeriods).values({
-    userId,
-    periodStart: now,
-    periodEnd,
-    tokenLimit: config.demoTokenLimit,
-    tokensUsed: 0,
-    requestLimit: config.demoRequestLimit,
-    requestsUsed: 0,
-  });
+  const [inserted] = await tx
+    .insert(usagePeriods)
+    .values({
+      userId,
+      periodStart: now,
+      periodEnd,
+      tokenLimit: config.demoTokenLimit,
+      tokensUsed: 0,
+      requestLimit: config.demoRequestLimit,
+      requestsUsed: 0,
+    })
+    .returning();
+  if (!inserted) throw new Error("Failed to create usage period");
+  return inserted;
+}
+
+export async function ensureCurrentUsagePeriod(userId: string): Promise<void> {
+  await getDb().transaction((tx) => lockCurrentUsagePeriod(tx, userId));
 }
