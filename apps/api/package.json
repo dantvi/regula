@@ -8,13 +8,15 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "lint": "echo 'lint placeholder'",
-    "test": "tsc -p tsconfig.test.json && tsx --test test/auth.test.ts test/quota.test.ts test/server.test.ts",
+    "test": "tsc -p tsconfig.test.json && tsx --test test/auth.test.ts test/quota.test.ts test/server.test.ts test/ingest.test.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "ingest": "tsx src/ingest/run.ts"
   },
   "dependencies": {
     "@regula/config": "workspace:*",
+    "@regula/ingestion": "workspace:*",
     "@regula/shared": "workspace:*",
     "@regula/observability": "workspace:*",
     "drizzle-orm": "^0.36.4",

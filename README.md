@@ -1,6 +1,6 @@
 # regula
 
-> **Status: paused, work in progress.** Built: accounts, sessions, per-user quotas on PostgreSQL and structured logging. Not built yet: RAG, document ingestion, the SCB integration and evaluation. Those packages are placeholders.
+> **Status: paused, work in progress.** Built: accounts, sessions, per-user quotas on PostgreSQL, structured logging and ingestion of the AFS regulations. Not built yet: embeddings, RAG, the SCB integration and evaluation. Those packages are placeholders.
 
 Regula is meant to become a policy and data copilot for Swedish public regulations and statistics.
 
@@ -13,7 +13,7 @@ This project is organized as a public monorepo using pnpm workspaces:
 - **packages/config**: Configuration loader with validation
 - **packages/shared**: Shared types and utilities
 - **packages/rag**: RAG retrieval layer (placeholder)
-- **packages/ingestion**: Document ingestion for AFS, the Swedish work environment regulations (placeholder)
+- **packages/ingestion**: Fetches and parses AFS, the Swedish work environment regulations
 - **packages/scb**: SCB (Statistics Sweden) API integration (placeholder)
 - **packages/observability**: Structured JSON logging. Tracing is not built
 - **packages/evals**: Evaluation framework (placeholder)
@@ -78,6 +78,20 @@ pnpm --filter @regula/api dev
 ```bash
 pnpm --filter @regula/web dev
 ```
+
+### Ingesting the regulations
+
+With the database migrated and the packages built:
+
+```bash
+pnpm --filter @regula/api ingest
+```
+
+This reads every AFS regulation in force from [av.se](https://www.av.se/arbetsmiljoarbete-och-inspektioner/publikationer/foreskrifter/) and stores it in `documents` and `chunks`, with one chunk per section (§). Long sections are split. General recommendations ("allmänna råd") are not binding and get their own chunks, marked by `kind`. Regulations that have not changed are skipped, so it is safe to run again.
+
+The printed version of a regulation takes precedence over the web version. Images are not stored, only their descriptions. `documents.repealed_from` is the first day a regulation no longer applies.
+
+The site leaves out an intermediate certificate, so it is bundled in `packages/ingestion/src/certificate.ts`. If the site changes certificate issuer, fetching fails with a certificate error and that file needs updating.
 
 ### Tests
 
