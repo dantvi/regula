@@ -12,6 +12,9 @@ export interface Config {
   quotaPeriodDays: number;
   demoRequestLimit: number;
   demoTokenLimit: number;
+  /** Only needed for embedding and search */
+  openaiApiKey: string | undefined;
+  embeddingModel: string;
 }
 
 export function loadConfig(): Config {
@@ -49,5 +52,7 @@ export function loadConfig(): Config {
     quotaPeriodDays,
     demoRequestLimit,
     demoTokenLimit,
+    openaiApiKey: process.env.OPENAI_API_KEY || undefined,
+    embeddingModel: process.env.EMBEDDING_MODEL || "text-embedding-3-large",
   };
 }

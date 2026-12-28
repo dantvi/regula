@@ -1,6 +1,6 @@
 # regula
 
-> **Status: paused, work in progress.** Built: accounts, sessions, per-user quotas on PostgreSQL, structured logging and ingestion of the AFS regulations. Not built yet: embeddings, RAG, the SCB integration and evaluation. Those packages are placeholders.
+> **Status: paused, work in progress.** Built: accounts, sessions, per-user quotas on PostgreSQL, structured logging, and ingestion and semantic search of the AFS regulations. Not built yet: answers with sources (RAG), the SCB integration and evaluation. Those packages are placeholders.
 
 Regula is meant to become a policy and data copilot for Swedish public regulations and statistics.
 
@@ -12,7 +12,7 @@ This project is organized as a public monorepo using pnpm workspaces:
 - **apps/web**: Next.js/React frontend. A status page and a simple auth page
 - **packages/config**: Configuration loader with validation
 - **packages/shared**: Shared types and utilities
-- **packages/rag**: RAG retrieval layer (placeholder)
+- **packages/rag**: Embedding models. Generating answers is not built
 - **packages/ingestion**: Fetches and parses AFS, the Swedish work environment regulations
 - **packages/scb**: SCB (Statistics Sweden) API integration (placeholder)
 - **packages/observability**: Structured JSON logging. Tracing is not built
@@ -92,6 +92,21 @@ This reads every AFS regulation in force from [av.se](https://www.av.se/arbetsmi
 The printed version of a regulation takes precedence over the web version. Images are not stored, only their descriptions. `documents.repealed_from` is the first day a regulation no longer applies.
 
 The site leaves out an intermediate certificate, so it is bundled in `packages/ingestion/src/certificate.ts`. If the site changes certificate issuer, fetching fails with a certificate error and that file needs updating.
+
+### Embeddings and search
+
+These commands call the OpenAI API and need `OPENAI_API_KEY` in `.env`. Create the vectors after ingesting, then search:
+
+```bash
+pnpm --filter @regula/api embed
+pnpm --filter @regula/api search "När måste man ha hörselskydd?"
+```
+
+`embed` only handles chunks without a vector from the current model, so it is safe to stop and run again. Run it after each `ingest`, since a changed regulation loses its vectors. The section texts and search queries are sent to OpenAI.
+
+The model is `text-embedding-3-large`, shortened to 1536 dimensions. Set `EMBEDDING_MODEL` to use another OpenAI model that supports that size, then run `embed` again. For another provider, implement `Embedder` in `packages/rag`.
+
+Search only covers regulations that apply today.
 
 ### Tests
 

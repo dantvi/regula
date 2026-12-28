@@ -8,6 +8,7 @@ import {
   vector,
 } from "drizzle-orm/pg-core";
 import type { SectionKind } from "@regula/ingestion";
+import { EMBEDDING_DIMENSIONS } from "@regula/rag";
 import { documents } from "./documents";
 
 export const chunks = pgTable(
@@ -26,7 +27,9 @@ export const chunks = pgTable(
     page: text("page"),
     url: text("url").notNull(),
     content: text("content").notNull(),
-    embedding: vector("embedding", { dimensions: 1536 }),
+    embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }),
+    /** The model that made the embedding. Set exactly when embedding is. */
+    embeddingModel: text("embedding_model"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => [unique().on(table.documentId, table.position)],

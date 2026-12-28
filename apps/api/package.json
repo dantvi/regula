@@ -8,17 +8,20 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "lint": "echo 'lint placeholder'",
-    "test": "tsc -p tsconfig.test.json && tsx --test test/auth.test.ts test/quota.test.ts test/server.test.ts test/ingest.test.ts",
+    "test": "tsc -p tsconfig.test.json && tsx --test test/auth.test.ts test/quota.test.ts test/server.test.ts test/ingest.test.ts test/embed.test.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:studio": "drizzle-kit studio",
-    "ingest": "tsx src/ingest/run.ts"
+    "ingest": "tsx src/ingest/run.ts",
+    "embed": "tsx src/ingest/run-embed.ts",
+    "search": "tsx src/search/run.ts"
   },
   "dependencies": {
     "@regula/config": "workspace:*",
     "@regula/ingestion": "workspace:*",
     "@regula/shared": "workspace:*",
     "@regula/observability": "workspace:*",
+    "@regula/rag": "workspace:*",
     "drizzle-orm": "^0.36.4",
     "pg": "^8.13.1",
     "bcrypt": "^5.1.1"

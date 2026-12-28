@@ -5,9 +5,12 @@
   "types": "./dist/index.d.ts",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "test": "tsc -p tsconfig.test.json && tsx --test test/openai.test.ts",
     "clean": "rm -rf dist"
   },
   "devDependencies": {
+    "@types/node": "^20.14.0",
+    "tsx": "^4.16.0",
     "typescript": "^5.6.0"
   }
 }
