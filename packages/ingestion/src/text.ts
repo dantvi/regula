@@ -5,7 +5,18 @@ import type { AnyNode, Element } from "domhandler";
 export interface Line {
   text: string;
   tableHeader?: string;
+  /** Set on rows of long tables: the row with its caption and column names, to be a text of its own */
+  standalone?: string;
+  /** A caption that is already part of every standalone row */
+  repeated?: boolean;
 }
+
+/**
+ * Tables with more text than this are split into one text per row. In a long
+ * list, such as the one with exposure limits, a single substance is otherwise
+ * hard to find by meaning.
+ */
+const MAX_WHOLE_TABLE_LENGTH = 400;
 
 const SUPERSCRIPT: Record<string, string> = {
   "0": "⁰",
@@ -149,13 +160,13 @@ function listLines(list: Element, parentMarker: string): Line[] {
 }
 
 function tableLines(table: Element): Line[] {
-  const lines: Line[] = [];
+  const captions: Line[] = [];
   const rows: Element[] = [];
   const collect = (el: Element) => {
     for (const child of el.children) {
       if (!isElement(child)) continue;
       if (child.name === "tr") rows.push(child);
-      else if (child.name === "caption") lines.push(...blockLines(child));
+      else if (child.name === "caption") captions.push(...blockLines(child));
       else collect(child);
     }
   };
@@ -163,7 +174,8 @@ function tableLines(table: Element): Line[] {
 
   // Cells that span several rows are repeated, so every row reads on its own
   const spanning: { text: string; rows: number }[] = [];
-  const header: string[] = [];
+  const header: string[][] = [];
+  const body: string[][] = [];
   let inHeader = true;
   for (const row of rows) {
     const cells = row.children
@@ -199,16 +211,48 @@ function tableLines(table: Element): Line[] {
     takeSpanning();
 
     if (texts.every((t) => !t)) continue;
-    const text = texts.join(" | ");
     if (isHeaderRow) {
-      header.push(text);
+      header.push(texts);
     } else {
       inHeader = false;
-      lines.push({ text, tableHeader: header.join("\n") || undefined });
+      body.push(texts);
     }
   }
-  if (inHeader) lines.push(...header.map((text) => ({ text })));
-  return lines;
+  const write = (cells: string[]) => cells.join(" | ");
+  if (body.length === 0) {
+    return [...captions, ...header.map((row) => ({ text: write(row) }))];
+  }
+
+  const rowTexts = body.map(write);
+  // Rows of only numbers say nothing on their own
+  const withWords = rowTexts.filter((row) => /\p{L}{3}/u.test(row));
+  const split =
+    header.length > 0 &&
+    rowTexts.join("\n").length > MAX_WHOLE_TABLE_LENGTH &&
+    withWords.length >= rowTexts.length / 2;
+  const tableHeader = header.map(write).join("\n") || undefined;
+  return [
+    ...captions.map((line) => ({ ...line, repeated: split })),
+    ...rowTexts.map((text, i) => ({
+      text,
+      tableHeader,
+      standalone: split
+        ? [
+            ...captions.map((line) => line.text),
+            ...labelCells(header, body[i]),
+          ].join("\n")
+        : undefined,
+    })),
+  ];
+}
+
+/** Names each value with its column, such as "Ämne: Aceton", and skips empty ones. */
+function labelCells(header: string[][], cells: string[]): string[] {
+  return cells.flatMap((cell, column) => {
+    if (!cell) return [];
+    const names = new Set(header.map((row) => row[column]).filter(Boolean));
+    return names.size > 0 ? `${[...names].join(", ")}: ${cell}` : cell;
+  });
 }
 
 /** Turns an element into lines of plain text, one per paragraph, list item or table row. */
@@ -265,7 +309,8 @@ export function blockLines(root: Element, marker = ""): Line[] {
 
 /**
  * Joins lines into texts of at most maxLength characters where possible.
- * A table that continues in the next text gets its header row again.
+ * A table that continues in the next text gets its header row again, and each
+ * row of a long table becomes a text of its own.
  */
 export function splitLines(lines: Line[], maxLength: number): string[] {
   const texts: string[] = [];
@@ -273,12 +318,22 @@ export function splitLines(lines: Line[], maxLength: number): string[] {
   let length = 0;
   let header: string | undefined;
 
+  const push = () => {
+    if (current.length > 0) texts.push(current.join("\n"));
+    current = [];
+    length = 0;
+    header = undefined;
+  };
+
   for (const line of lines) {
+    if (line.repeated) continue;
+    if (line.standalone) {
+      push();
+      texts.push(line.standalone);
+      continue;
+    }
     if (current.length > 0 && length + line.text.length + 1 > maxLength) {
-      texts.push(current.join("\n"));
-      current = [];
-      length = 0;
-      header = undefined;
+      push();
     }
     if (line.tableHeader && line.tableHeader !== header) {
       current.push(line.tableHeader);
@@ -288,6 +343,6 @@ export function splitLines(lines: Line[], maxLength: number): string[] {
     current.push(line.text);
     length += line.text.length + 1;
   }
-  if (current.length > 0) texts.push(current.join("\n"));
+  push();
   return texts;
 }

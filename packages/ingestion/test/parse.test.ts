@@ -148,7 +148,7 @@ test("keeps footnotes and formulas, and drops links to guidance", () => {
 });
 
 test("splits long sections and repeats the table header", () => {
-  const row = `<tr><td>${"x".repeat(90)}</td><td>1</td></tr>`;
+  const row = `<tr><td>${"1".repeat(90)}</td><td>1</td></tr>`;
   const html = page(`<h2 id="a">Krav</h2>${sign("a1", "1")}
     <table><tr><th>Namn</th><th>Värde</th></tr>${row.repeat(100)}</table>`);
   const parts = provisions(html);
@@ -158,6 +158,25 @@ test("splits long sections and repeats the table header", () => {
     assert.ok(part.content.startsWith("Namn | Värde\n"));
     assert.equal(part.section, "1 §");
   }
+});
+
+test("makes every row of a long table with words a section of its own", () => {
+  const rows = Array.from(
+    { length: 40 },
+    (_, i) =>
+      `<tr><td>Ämne nummer ${i} med ett långt namn</td><td>${i}</td><td></td></tr>`,
+  ).join("");
+  const html = page(`<h2 id="a">Krav</h2>${sign("a1", "1")}${p("Före.")}
+    <table><caption>Tabell 1</caption>
+    <tr><th rowspan="2">Namn</th><th>Värde</th><th rowspan="2">Not</th></tr><tr><th>mg/m<sup>3</sup></th></tr>${rows}</table>${p("Efter.")}`);
+  const parts = provisions(html).map((s) => s.content);
+  assert.equal(parts.length, 42);
+  assert.equal(parts[0], "Före.");
+  assert.equal(
+    parts[8],
+    "Tabell 1\nNamn: Ämne nummer 7 med ett långt namn\nVärde, mg/m³: 7",
+  );
+  assert.equal(parts[41], "Efter.");
 });
 
 test("reads amendment and validity dates", () => {
