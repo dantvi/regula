@@ -7,7 +7,7 @@ async function run(): Promise<void> {
   const query = process.argv.slice(2).join(" ").trim();
   if (!query) throw new Error('Usage: search "your question"');
 
-  const results = await searchChunks(createEmbedder(), query);
+  const { results, notSearched } = await searchChunks(createEmbedder(), query);
   if (results.length === 0) {
     console.log("No results. Have you run ingest and embed?");
   }
@@ -17,6 +17,14 @@ async function run(): Promise<void> {
     console.log(`\n${r.similarity.toFixed(3)}  ${place.join(", ")}${advice}`);
     console.log(`       ${r.content.replace(/\s+/g, " ").slice(0, 200)}`);
     console.log(`       ${r.url}`);
+  }
+  if (notSearched > 0) {
+    logger.warn(
+      "Some chunks have no vector and were not searched. Run embed.",
+      {
+        not_searched: notSearched,
+      },
+    );
   }
 }
 

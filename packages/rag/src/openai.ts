@@ -43,11 +43,19 @@ function parseWait(headers: Headers): number | undefined {
   return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
 }
 
-async function toApiError(res: Response): Promise<ApiError> {
-  const body = (await res.json().catch(() => null)) as {
-    error?: { code?: string; type?: string };
-  } | null;
-  const code = body?.error?.code ?? body?.error?.type;
+function errorCode(body: string): string | undefined {
+  try {
+    const { error } = JSON.parse(body) as {
+      error?: { code?: string; type?: string };
+    };
+    return error?.code ?? error?.type;
+  } catch {
+    return undefined; // Not JSON, such as an error page from a proxy
+  }
+}
+
+function toApiError(res: Response, body: string): ApiError {
+  const code = errorCode(body);
   // Other 429 errors are about billing or spend limits, which waiting won't fix
   const retryable =
     res.headers.get("x-should-retry") !== "false" &&
@@ -74,6 +82,7 @@ export function createOpenAiEmbedder(options: OpenAiOptions): Embedder {
 
   async function request(texts: string[]): Promise<EmbeddingResult> {
     let res: Response;
+    let body: string;
     try {
       res = await fetch(url, {
         method: "POST",
@@ -88,6 +97,8 @@ export function createOpenAiEmbedder(options: OpenAiOptions): Embedder {
         }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
+      // The connection can also fail while the body is being read
+      body = await res.text();
     } catch (error) {
       const cause = (error as { cause?: { code?: string } }).cause?.code;
       throw new ApiError(
@@ -95,9 +106,9 @@ export function createOpenAiEmbedder(options: OpenAiOptions): Embedder {
         true,
       );
     }
-    if (!res.ok) throw await toApiError(res);
+    if (!res.ok) throw toApiError(res, body);
 
-    const { data, usage } = (await res.json()) as EmbeddingsResponse;
+    const { data, usage } = JSON.parse(body) as EmbeddingsResponse;
     const vectors: number[][] = [];
     for (const { index, embedding } of data) vectors[index] = embedding;
     for (let i = 0; i < texts.length; i++) {

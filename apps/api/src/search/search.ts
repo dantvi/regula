@@ -3,11 +3,13 @@ import type { Embedder } from "@regula/rag";
 import {
   and,
   asc,
+  count,
   cosineDistance,
   eq,
   gt,
   isNull,
   lte,
+  ne,
   or,
   sql,
 } from "drizzle-orm";
@@ -28,6 +30,15 @@ export interface SearchResult {
   similarity: number;
 }
 
+export interface SearchResponse {
+  results: SearchResult[];
+  /**
+   * Chunks that apply on the date but could not be searched, since they have no
+   * vector from this model. If there are any, the results may be incomplete.
+   */
+  notSearched: number;
+}
+
 export interface SearchOptions {
   limit?: number;
   /** Only regulations that apply on this ISO date. Defaults to today in Sweden. */
@@ -46,13 +57,18 @@ export async function searchChunks(
   embedder: Embedder,
   query: string,
   { limit = 8, date = todayInSweden() }: SearchOptions = {},
-): Promise<SearchResult[]> {
+): Promise<SearchResponse> {
   const { vectors } = await embedder.embed([query], "query");
   const distance = cosineDistance(chunks.embedding, vectors[0]);
 
+  const applies = and(
+    or(isNull(documents.effectiveFrom), lte(documents.effectiveFrom, date)),
+    or(isNull(documents.repealedFrom), gt(documents.repealedFrom, date)),
+  );
+
   // Without an index this compares every chunk, which is exact and fast
   // enough for a few thousand
-  return getDb()
+  const results = await getDb()
     .select({
       identifier: documents.identifier,
       title: documents.title,
@@ -66,13 +82,22 @@ export async function searchChunks(
     })
     .from(chunks)
     .innerJoin(documents, eq(documents.id, chunks.documentId))
-    .where(
-      and(
-        eq(chunks.embeddingModel, embedder.model),
-        or(isNull(documents.effectiveFrom), lte(documents.effectiveFrom, date)),
-        or(isNull(documents.repealedFrom), gt(documents.repealedFrom, date)),
-      ),
-    )
+    .where(and(eq(chunks.embeddingModel, embedder.model), applies))
     .orderBy(asc(distance))
     .limit(limit);
+
+  const [missing] = await getDb()
+    .select({ count: count() })
+    .from(chunks)
+    .innerJoin(documents, eq(documents.id, chunks.documentId))
+    .where(
+      and(
+        or(
+          isNull(chunks.embeddingModel),
+          ne(chunks.embeddingModel, embedder.model),
+        ),
+        applies,
+      ),
+    );
+  return { results, notSearched: missing.count };
 }

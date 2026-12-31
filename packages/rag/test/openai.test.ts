@@ -18,6 +18,8 @@ interface Reply {
   status?: number;
   headers?: Record<string, string>;
   body: unknown;
+  /** Closes the connection in the middle of the body */
+  cutOff?: boolean;
 }
 
 /** Starts a stand-in for the API that gives the replies in order. */
@@ -34,7 +36,12 @@ async function setup(t: TestContext, replies: Reply[]) {
     });
     const reply = replies[Math.min(requests.length, replies.length) - 1];
     res.writeHead(reply.status ?? 200, reply.headers);
-    res.end(JSON.stringify(reply.body));
+    const json = JSON.stringify(reply.body);
+    if (reply.cutOff) {
+      res.write(json.slice(0, 20), () => res.destroy());
+      return;
+    }
+    res.end(json);
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   t.after(() => {
@@ -147,4 +154,10 @@ test("embedding text includes the headings that exist", () => {
     }),
     "Titel\n2 kap. Buller\n6 §\nText.",
   );
+});
+
+test("tries again when the connection breaks in the middle of a reply", async (t) => {
+  const { embedder, requests } = await setup(t, [{ ...ok, cutOff: true }, ok]);
+  assert.equal((await embedder.embed(["a", "b"], "document")).tokens, 7);
+  assert.equal(requests.length, 2);
 });

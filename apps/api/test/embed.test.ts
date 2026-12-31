@@ -118,9 +118,12 @@ test("search returns the closest sections first", async () => {
   const { embedder, calls } = fakeEmbedder();
   await embedChunks(embedder);
 
-  const results = await searchChunks(embedder, "Hur högt buller?", {
-    limit: 2,
-  });
+  const { results, notSearched } = await searchChunks(
+    embedder,
+    "Hur högt buller?",
+    { limit: 2 },
+  );
+  assert.equal(notSearched, 0);
   assert.equal(calls.at(-1)!.purpose, "query");
   assert.deepEqual(
     results.map((r) => r.content),
@@ -133,7 +136,10 @@ test("search returns the closest sections first", async () => {
 
   // Vectors from another model are never compared
   const other = fakeEmbedder("other").embedder;
-  assert.deepEqual(await searchChunks(other, "buller"), []);
+  assert.deepEqual(await searchChunks(other, "buller"), {
+    results: [],
+    notSearched: 3,
+  });
 });
 
 test("search only finds regulations that apply on the date", async () => {
@@ -144,7 +150,23 @@ test("search only finds regulations that apply on the date", async () => {
   const { embedder } = fakeEmbedder();
   await embedChunks(embedder);
   const on = async (date: string) =>
-    (await searchChunks(embedder, "stege", { date })).map((r) => r.identifier);
+    (await searchChunks(embedder, "stege", { date })).results.map(
+      (r) => r.identifier,
+    );
   assert.deepEqual(await on("2027-01-19"), ["AFS 2099:1"]);
   assert.deepEqual(await on("2027-01-20"), ["AFS 2099:2"]);
+});
+
+test("search tells how many chunks that apply it could not search", async () => {
+  const { embedChunks } = await import("../src/ingest/embed");
+  const { searchChunks } = await import("../src/search/search");
+  const { embedder } = fakeEmbedder();
+  await store(1, ["Buller"]);
+  await embedChunks(embedder);
+  await store(2, ["Buller", "Asbest"]);
+  await store(3, ["Buller"], { effectiveFrom: "2099-01-01" });
+
+  const found = await searchChunks(embedder, "buller", { date: "2027-01-01" });
+  assert.equal(found.results.length, 1);
+  assert.equal(found.notSearched, 2);
 });
