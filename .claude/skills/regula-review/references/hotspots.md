@@ -60,8 +60,14 @@ The text is law. A missing or altered sentence is worse than a failed run.
   content that is skipped without an error.
 - General recommendations ("allmänna råd") are not binding. They must stay
   `general_recommendation` and never be mixed with provisions.
-- Tables: each row must be readable on its own, with its column names. Merged
-  cells are the usual source of errors.
+- Tables: each row must be readable on its own, with its column names. These have
+  gone wrong before: rows such as "- Övriga fibrer" that lost the group above them,
+  and cells across two columns that got the unit of the first. Test changes on
+  AFS 2023:14 appendix 1, which has both.
+- Lists: `--start: 22` in the source means that the first number shown is 23. Other
+  text refers to these numbers, so one step off points to the wrong rule.
+- A search that finds the right chunk says nothing about whether its text is
+  right. Compare the stored text with the page.
 - `fetchPage` only talks to `www.av.se`, with TLS verification on. av.se leaves
   out its intermediate certificate, which is why one is bundled. Turning off
   verification is **blocking**.
@@ -100,5 +106,12 @@ changes in them.
 pnpm --filter "./packages/*" build
 pnpm test                          # everything
 pnpm --filter @regula/api test     # one package; creates and drops its own databases
-npx prettier --check <changed files>
+npx prettier --check --end-of-line auto <changed files>
+```
+
+To read the development database without being able to change it:
+
+```bash
+docker exec -e PGOPTIONS="-c default_transaction_read_only=on" regula-postgres \
+  psql -U regula -d regula_dev -c "select identifier, version from documents"
 ```

@@ -9,7 +9,8 @@ Code is quick to produce. Knowing that it is right is the slow part, so a review
 here answers two questions: _does this do what it claims, and how do we know?_
 A few findings that hold beat many that might.
 
-Write the review in the language the user writes in. Code, paths and commands
+Write the review in the language the user writes in, including the headings and
+labels in the templates below. Code, paths, commands and the state in short mode
 stay as they are.
 
 ## 1. Find the change
@@ -51,8 +52,9 @@ Then go through the change with these questions:
 7. **Tests.** Would the new test fail without the change? If not, it proves
    nothing.
 
-Leave formatting to Prettier. Mention it only if `npx prettier --check` fails on a
-changed file.
+Leave formatting to Prettier. Mention it only if
+`npx prettier --check --end-of-line auto` fails on a changed file. Without that
+option, Windows line endings give false alarms.
 
 ## 3. Verify before you report
 
@@ -63,7 +65,9 @@ the wrong result. If you cannot, it is a question or nothing, not a finding.
 Run the tests for the packages that changed, unless the user asked for reading
 only (commands are in the hotspots file). If you did not run them, say so.
 Never run `ingest`, `embed`, `search` or `db:migrate` during a review: they write
-to the developer's database or cost money.
+to the developer's database or cost money. Reading is fine, and often what settles
+it: read-only SQL (example in the hotspots file) and single pages from av.se.
+Never open `.env`.
 
 Separate what the change **introduced** from what was **already there**
 (`git blame`, or the file on `main`).
@@ -95,7 +99,8 @@ Separate what the change **introduced** from what was **already there**
 
 - Every finding has a consequence, not only a description.
 - A security hole, data loss or a wrong answer to a user goes first, marked
-  **Blocking**, whichever heading it is under.
+  **Blocking**, under 🟢 or 🟡. That also goes for one that was already there: mark
+  it "(Already there)", but do not hide it under ⚪.
 - Under 🟡, lay out the options and ask. Say which you would choose if asked.
 - Leave out empty headings. "Nothing to act on" is a valid result.
 - **Change no files.** End by asking which points to fix.
