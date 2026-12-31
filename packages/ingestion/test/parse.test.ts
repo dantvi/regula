@@ -104,13 +104,13 @@ test("writes lists with the markers that other sections refer to", () => {
   const html = page(`<h2 id="a">Krav</h2>${sign("a1", "1")}
     <div class="paragraph"><p>Krav:</p>
     <ol style="--start: 2" class="provisionlist liststyle-decimal listsuffix-.">
-      <li>${p("två")}<ol class="provisionlist liststyle-lower-alpha listsuffix-)">
+      <li>${p("tre")}<ol class="provisionlist liststyle-lower-alpha listsuffix-)">
         <li>${p("a-krav")}</li><li>${p("b-krav")}</li></ol></li>
-      <li>${p("tre")}</li></ol>
+      <li>${p("fyra")}</li></ol>
     <ul><li>${p("punkt")}</li></ul></div>`);
   assert.equal(
     provisions(html)[0].content,
-    "Krav:\n2. två\n  a) a-krav\n  b) b-krav\n3. tre\n- punkt",
+    "Krav:\n3. tre\n  a) a-krav\n  b) b-krav\n4. fyra\n- punkt",
   );
 });
 
@@ -177,6 +177,47 @@ test("makes every row of a long table with words a section of its own", () => {
     "Tabell 1\nNamn: Ämne nummer 7 med ett långt namn\nVärde, mg/m³: 7",
   );
   assert.equal(parts[41], "Efter.");
+});
+
+const LIMITS = `<tr><th rowspan="2">Ämne</th><th colspan="2">Gräns</th></tr>
+  <tr><th>ppm</th><th>mg/m<sup>3</sup></th></tr>`;
+const filler = Array.from(
+  { length: 40 },
+  (_, i) => `<tr><td>Annat ämne ${i}</td><td>1</td><td>2</td></tr>`,
+).join("");
+
+test("rows in a group carry the name of the group", () => {
+  const html = page(`<h2 id="a">Krav</h2>${sign("a1", "1")}<table>${LIMITS}
+    <tr><td>Naturliga fibrer:</td><td colspan="2"></td></tr>
+    <tr><td>- Asbest</td><td>1</td><td>2</td></tr>
+    <tr><td>- Övriga</td><td>3</td><td>−</td></tr>
+    <tr><td>Syntetiska fibrer:</td><td colspan="2"></td></tr>
+    <tr><td>- Övriga</td><td>5</td><td>6</td></tr>
+    <tr><td>Asbest Se fibrer</td><td></td><td></td></tr>${filler}</table>`);
+  const parts = provisions(html).map((s) => s.content);
+  assert.deepEqual(parts.slice(0, 5), [
+    "Ämne: Naturliga fibrer: - Asbest\nGräns, ppm: 1\nGräns, mg/m³: 2",
+    "Ämne: Naturliga fibrer: - Övriga\nGräns, ppm: 3\nGräns, mg/m³: −",
+    "Ämne: Syntetiska fibrer: - Övriga\nGräns, ppm: 5\nGräns, mg/m³: 6",
+    "Ämne: Asbest Se fibrer",
+    "Ämne: Annat ämne 0\nGräns, ppm: 1\nGräns, mg/m³: 2",
+  ]);
+});
+
+test("a cell across several columns is named after what they share", () => {
+  const html = page(`<h2 id="a">Krav</h2>${sign("a1", "1")}<table>${LIMITS}
+    <tr><td>Asbest</td><td colspan="2">0,01 fibrer/cm<sup>3</sup></td></tr>${filler}</table>
+    <table><tr><th>Plats</th><th>Inne</th><th>Ute</th></tr>
+    <tr><td>Rökning</td><td colspan="2">Förbjudet</td></tr></table>
+    <table><tr><th>Arbete</th><th>Inne</th><th>Ute</th></tr>
+    <tr><td>Rökning</td><td colspan="2">Förbjudet</td></tr>${filler}</table>`);
+  const parts = provisions(html).map((s) => s.content);
+  assert.equal(parts[0], "Ämne: Asbest\nGräns: 0,01 fibrer/cm³");
+  assert.equal(
+    parts[41],
+    "Plats | Inne | Ute\nRökning | Förbjudet | Förbjudet",
+  );
+  assert.equal(parts[42], "Arbete: Rökning\nInne, Ute: Förbjudet");
 });
 
 test("reads amendment and validity dates", () => {

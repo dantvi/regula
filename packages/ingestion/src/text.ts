@@ -7,7 +7,7 @@ export interface Line {
   tableHeader?: string;
   /** Set on rows of long tables: the row with its caption and column names, to be a text of its own */
   standalone?: string;
-  /** A caption that is already part of every standalone row */
+  /** A caption or group name that is already part of the standalone rows */
   repeated?: boolean;
 }
 
@@ -128,9 +128,10 @@ function toAlpha(n: number): string {
 
 function listLines(list: Element, parentMarker: string): Line[] {
   const cls = list.attribs.class ?? "";
+  // A CSS counter that is increased before each item, so 2 means that 3 is first
   const start = Number(/--start:\s*(\d+)/.exec(list.attribs.style ?? "")?.[1]);
   const suffix = cls.includes("listsuffix-)") ? ")" : ".";
-  let index = start || 1;
+  let index = (start || 0) + 1;
 
   const lines: Line[] = [];
   for (const item of list.children) {
@@ -159,6 +160,18 @@ function listLines(list: Element, parentMarker: string): Line[] {
   return lines;
 }
 
+interface Cell {
+  text: string;
+  /** The first column, and the number of columns it covers */
+  column: number;
+  span: number;
+}
+
+/** One text per column. A cell that covers several columns applies to them all. */
+function columnTexts(cells: Cell[]): string[] {
+  return cells.flatMap(({ text, span }) => Array<string>(span).fill(text));
+}
+
 function tableLines(table: Element): Line[] {
   const captions: Line[] = [];
   const rows: Element[] = [];
@@ -173,9 +186,9 @@ function tableLines(table: Element): Line[] {
   collect(table);
 
   // Cells that span several rows are repeated, so every row reads on its own
-  const spanning: { text: string; rows: number }[] = [];
+  const spanning: { cell: Cell; rows: number }[] = [];
   const header: string[][] = [];
-  const body: string[][] = [];
+  const body: Cell[][] = [];
   let inHeader = true;
   for (const row of rows) {
     const cells = row.children
@@ -183,13 +196,14 @@ function tableLines(table: Element): Line[] {
       .filter((c) => c.name === "td" || c.name === "th");
     const isHeaderRow =
       inHeader && cells.length > 0 && cells.every((c) => c.name === "th");
-    const texts: string[] = [];
+    const found: Cell[] = [];
     let column = 0;
     const takeSpanning = () => {
       while (spanning[column]?.rows > 0) {
+        const { cell } = spanning[column];
         spanning[column].rows--;
-        texts.push(spanning[column].text);
-        column++;
+        found.push(cell);
+        column += cell.span;
       }
     };
     for (const cell of cells) {
@@ -200,30 +214,27 @@ function tableLines(table: Element): Line[] {
           .join(" "),
       );
       const rowspan = Number(cell.attribs.rowspan) || 1;
-      const colspan = Number(cell.attribs.colspan) || 1;
-      for (let i = 0; i < colspan; i++) {
-        const value = i === 0 || isHeaderRow ? text : "";
-        spanning[column] = { text: value, rows: rowspan - 1 };
-        texts.push(value);
-        column++;
-      }
+      const span = Number(cell.attribs.colspan) || 1;
+      found.push({ text, column, span });
+      spanning[column] = { cell: { text, column, span }, rows: rowspan - 1 };
+      column += span;
     }
     takeSpanning();
 
-    if (texts.every((t) => !t)) continue;
+    if (found.every((cell) => !cell.text)) continue;
     if (isHeaderRow) {
-      header.push(texts);
+      header.push(columnTexts(found));
     } else {
       inHeader = false;
-      body.push(texts);
+      body.push(found);
     }
   }
-  const write = (cells: string[]) => cells.join(" | ");
+  const write = (texts: string[]) => texts.join(" | ");
   if (body.length === 0) {
     return [...captions, ...header.map((row) => ({ text: write(row) }))];
   }
 
-  const rowTexts = body.map(write);
+  const rowTexts = body.map((cells) => write(columnTexts(cells)));
   // Rows of only numbers say nothing on their own
   const withWords = rowTexts.filter((row) => /\p{L}{3}/u.test(row));
   const split =
@@ -231,28 +242,76 @@ function tableLines(table: Element): Line[] {
     rowTexts.join("\n").length > MAX_WHOLE_TABLE_LENGTH &&
     withWords.length >= rowTexts.length / 2;
   const tableHeader = header.map(write).join("\n") || undefined;
+  if (!split) {
+    return [...captions, ...rowTexts.map((text) => ({ text, tableHeader }))];
+  }
+
+  const { rows: named, groups } = nameGroups(body);
   return [
-    ...captions.map((line) => ({ ...line, repeated: split })),
-    ...rowTexts.map((text, i) => ({
-      text,
-      tableHeader,
-      standalone: split
-        ? [
-            ...captions.map((line) => line.text),
-            ...labelCells(header, body[i]),
-          ].join("\n")
-        : undefined,
-    })),
+    ...captions.map((line) => ({ ...line, repeated: true })),
+    ...rowTexts.map((text, i) =>
+      groups.has(i)
+        ? { text, repeated: true }
+        : {
+            text,
+            tableHeader,
+            standalone: [
+              ...captions.map((line) => line.text),
+              ...labelCells(header, named[i]),
+            ].join("\n"),
+          },
+    ),
   ];
 }
 
-/** Names each value with its column, such as "Ämne: Aceton", and skips empty ones. */
-function labelCells(header: string[][], cells: string[]): string[] {
-  return cells.flatMap((cell, column) => {
-    if (!cell) return [];
-    const names = new Set(header.map((row) => row[column]).filter(Boolean));
-    return names.size > 0 ? `${[...names].join(", ")}: ${cell}` : cell;
+/**
+ * A row such as "Fibrer:" names the group that the rows "- Asbest" and "- Övriga"
+ * below it belong to. Adds the group to those rows, which mean nothing without it.
+ */
+function nameGroups(body: Cell[][]): { rows: Cell[][]; groups: Set<number> } {
+  const groups = new Set<number>();
+  let group: { text: string; column: number; row: number } | undefined;
+  const rows = body.map((cells, row) => {
+    const member = cells.find((c) => /^[-–] /.test(c.text));
+    if (group && member?.column === group.column) {
+      const { text } = group;
+      groups.add(group.row);
+      return cells.map((c) =>
+        c === member ? { ...c, text: `${text} ${c.text}` } : c,
+      );
+    }
+    const last = cells.filter((c) => c.text).at(-1);
+    group = last?.text.endsWith(":")
+      ? { text: last.text, column: last.column, row }
+      : undefined;
+    return cells;
   });
+  return { rows, groups };
+}
+
+/** Names each value with its column, such as "Ämne: Aceton", and skips empty ones. */
+function labelCells(header: string[][], cells: Cell[]): string[] {
+  return cells.flatMap((cell) => {
+    if (!cell.text) return [];
+    const name = columnName(header, cell).replace(/\.$/, "");
+    return name ? `${name}: ${cell.text}` : cell.text;
+  });
+}
+
+function columnName(header: string[][], { column, span }: Cell): string {
+  const covered = header.map((row) => row.slice(column, column + span));
+  if (span > 1) {
+    // A cell below all of "Gräns, ppm" and "Gräns, mg/m³" is just "Gräns": its
+    // unit is often neither of the two
+    const shared = covered.findIndex(
+      ([name, ...rest], i) =>
+        name &&
+        rest.every((other) => other === name) &&
+        header[i].filter((other) => other === name).length === span,
+    );
+    if (shared !== -1) return covered[shared][0];
+  }
+  return [...new Set(covered.flat().filter(Boolean))].join(", ");
 }
 
 /** Turns an element into lines of plain text, one per paragraph, list item or table row. */

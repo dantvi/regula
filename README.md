@@ -87,7 +87,7 @@ With the database migrated and the packages built:
 pnpm --filter @regula/api ingest
 ```
 
-This reads every AFS regulation in force from [av.se](https://www.av.se/arbetsmiljoarbete-och-inspektioner/publikationer/foreskrifter/) and stores it in `documents` and `chunks`, with one chunk per section (§). Long sections are split. General recommendations ("allmänna råd") are not binding and get their own chunks, marked by `kind`. Regulations that have not changed are skipped, so it is safe to run again.
+This reads every AFS regulation in force from [av.se](https://www.av.se/arbetsmiljoarbete-och-inspektioner/publikationer/foreskrifter/) and stores it in `documents` and `chunks`, with one chunk per section (§). Long sections are split, and each row of a longer table becomes a chunk of its own with the column names. General recommendations ("allmänna råd") are not binding and get their own chunks, marked by `kind`. Regulations that have not changed are skipped, so it is safe to run again.
 
 The printed version of a regulation takes precedence over the web version. Images are not stored, only their descriptions. `documents.repealed_from` is the first day a regulation no longer applies.
 
@@ -106,7 +106,7 @@ pnpm --filter @regula/api search "När måste man ha hörselskydd?"
 
 The model is `text-embedding-3-large`, shortened to 1536 dimensions. Set `EMBEDDING_MODEL` to use another OpenAI model that supports that size, then run `embed` again. For another provider, implement `Embedder` in `packages/rag`.
 
-Search only covers regulations that apply today.
+Search only covers regulations that apply today. It warns if some of their chunks have no vector yet, since those cannot be found.
 
 ### Tests
 
