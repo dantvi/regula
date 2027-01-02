@@ -1,4 +1,10 @@
-import type { Answer, Answerer, AnswerSource, Embedder } from "@regula/rag";
+import type {
+  Answer,
+  Answerer,
+  AnswerOptions,
+  AnswerSource,
+  Embedder,
+} from "@regula/rag";
 import { searchChunks } from "../search/search";
 import { explainLimitValues } from "./limit-values";
 import { toSource } from "./source";
@@ -21,17 +27,22 @@ export async function findSources(
 
 /**
  * Answers a question from the regulations. The answer is null if the search
- * found nothing, since the model would then have nothing to go on.
+ * found nothing, since the model would then have nothing to go on. Set searchFor
+ * when the question is not complete by itself.
  */
 export async function answerQuestion(
   embedder: Embedder,
   answerer: Answerer,
   question: string,
+  {
+    searchFor = question,
+    ...options
+  }: AnswerOptions & { searchFor?: string } = {},
 ): Promise<Sources & { answer: Answer | null }> {
-  const found = await findSources(embedder, question);
+  const found = await findSources(embedder, searchFor);
   const answer =
     found.sources.length > 0
-      ? await answerer.answer(question, found.sources)
+      ? await answerer.answer(question, found.sources, options)
       : null;
   return { ...found, answer };
 }

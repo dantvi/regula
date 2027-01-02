@@ -5,6 +5,7 @@ import { loadConfig } from "@regula/config";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Client } from "pg";
+import type { ChatServices } from "../src/chat/ask";
 
 export const PASSWORD = "test-password-1";
 
@@ -25,7 +26,10 @@ async function withClient<T>(
  * Starts the API on a free port against a new, migrated database that only
  * this test file uses. The database in DATABASE_URL is never written to.
  */
-export async function startApi(env: Record<string, string> = {}) {
+export async function startApi(
+  env: Record<string, string> = {},
+  services?: ChatServices,
+) {
   const adminUrl = loadConfig().databaseUrl;
   const name = `regula_test_${randomBytes(6).toString("hex")}`;
   const testUrl = new URL(adminUrl);
@@ -53,7 +57,7 @@ export async function startApi(env: Record<string, string> = {}) {
     const { createServer } = await import("../src/server");
     const { closeDb } = await import("../src/db");
 
-    const server = createServer();
+    const server = createServer(services);
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
@@ -86,6 +90,7 @@ export async function startApi(env: Record<string, string> = {}) {
     }
 
     return {
+      base,
       request,
       query: (sql: string, params?: unknown[]) =>
         withClient(databaseUrl, (c) => c.query(sql, params)),

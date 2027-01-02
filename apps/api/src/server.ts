@@ -9,7 +9,13 @@ import { setCookieOptions } from "./utils/cookie";
 import * as authRoutes from "./routes/auth";
 import * as settingsRoutes from "./routes/settings";
 import * as usageRoutes from "./routes/usage";
+import * as conversationRoutes from "./routes/conversations";
+import type { ChatServices } from "./chat/ask";
 import type { AuthRequest } from "./middleware/auth";
+
+/** Other ids do not exist, and would make the database query fail */
+const CONVERSATION_PATH =
+  /^\/conversations\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})(\/messages)?$/i;
 
 function getPathname(url: string | undefined): string {
   if (!url) return "/";
@@ -22,6 +28,7 @@ async function handleRequest(
   res: ServerResponse,
   path: string,
   nodeEnv: string,
+  services?: ChatServices,
 ): Promise<void> {
   const method = req.method ?? "GET";
 
@@ -56,6 +63,27 @@ async function handleRequest(
     await usageRoutes.handleGetUsageMe(req as AuthRequest, res);
     return;
   }
+  if (path === "/conversations" && method === "GET") {
+    await conversationRoutes.handleList(req as AuthRequest, res);
+    return;
+  }
+  if (path === "/conversations" && method === "POST") {
+    await conversationRoutes.handleAsk(req as AuthRequest, res, null, services);
+    return;
+  }
+  const [, id, messages] = CONVERSATION_PATH.exec(path) ?? [];
+  if (id && messages && method === "POST") {
+    await conversationRoutes.handleAsk(req as AuthRequest, res, id, services);
+    return;
+  }
+  if (id && !messages && method === "GET") {
+    await conversationRoutes.handleGet(req as AuthRequest, res, id);
+    return;
+  }
+  if (id && !messages && method === "DELETE") {
+    await conversationRoutes.handleDelete(req as AuthRequest, res, id);
+    return;
+  }
   if (
     nodeEnv !== "production" &&
     path === "/usage/_debug/add-tokens" &&
@@ -68,7 +96,8 @@ async function handleRequest(
   sendError(res, 404, "system.not_found");
 }
 
-export function createServer(): http.Server {
+/** Without services, questions use the models in the configuration. */
+export function createServer(services?: ChatServices): http.Server {
   const { nodeEnv } = loadConfig();
   setCookieOptions({ secure: nodeEnv === "production" });
 
@@ -93,7 +122,7 @@ export function createServer(): http.Server {
     });
 
     try {
-      await handleRequest(req, res, path, nodeEnv);
+      await handleRequest(req, res, path, nodeEnv, services);
     } catch (error) {
       logger.error("Unhandled request error", { request_id: requestId, error });
       if (res.headersSent) res.destroy();

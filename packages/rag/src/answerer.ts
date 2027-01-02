@@ -1,7 +1,37 @@
 /** Answers questions from search results. Implement this to use another model. */
 export interface Answerer {
   readonly model: string;
-  answer(question: string, sources: AnswerSource[]): Promise<Answer>;
+  answer(
+    question: string,
+    sources: AnswerSource[],
+    options?: AnswerOptions,
+  ): Promise<Answer>;
+}
+
+export interface AnswerOptions {
+  /** Earlier questions and answers in the conversation, oldest first */
+  history?: Turn[];
+  /** Called with each piece of text as it is written */
+  onText?: (text: string) => void;
+}
+
+export interface Turn {
+  question: string;
+  answer: string;
+}
+
+/**
+ * Makes a follow-up question complete, so that it can be searched for. "And for
+ * mobile cranes?" says nothing about inspections without what came before.
+ */
+export interface Rewriter {
+  rewrite(question: string, history: Turn[]): Promise<Rewritten>;
+}
+
+export interface Rewritten {
+  question: string;
+  tokensIn: number;
+  tokensOut: number;
 }
 
 export interface AnswerSource {

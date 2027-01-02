@@ -14,13 +14,16 @@ export type IncrementResult =
   | {
       ok: false;
       reason: "quota_exceeded";
+      resource: "requests" | "tokens";
       limit: number;
       used: number;
       periodEnd: Date;
     };
 
+/** With needsTokens, it also fails if the user has no tokens left. */
 export async function incrementRequestUsageOrFail(
   userId: string,
+  { needsTokens = false } = {},
 ): Promise<IncrementResult> {
   const db = getDb();
 
@@ -35,8 +38,19 @@ export async function incrementRequestUsageOrFail(
       return {
         ok: false as const,
         reason: "quota_exceeded" as const,
+        resource: "requests" as const,
         limit,
         used,
+        periodEnd: periodEndDate,
+      };
+    }
+    if (needsTokens && row.tokensUsed >= row.tokenLimit) {
+      return {
+        ok: false as const,
+        reason: "quota_exceeded" as const,
+        resource: "tokens" as const,
+        limit: row.tokenLimit,
+        used: row.tokensUsed,
         periodEnd: periodEndDate,
       };
     }
@@ -64,67 +78,34 @@ export async function incrementRequestUsageOrFail(
   return result;
 }
 
-export type TokenRecordResult =
-  | {
-      ok: true;
-      remainingTokens: number;
-      limit: number;
-      used: number;
-      periodEnd: Date;
-    }
-  | {
-      ok: false;
-      reason: "quota_exceeded";
-      resource: "tokens";
-      limit: number;
-      used: number;
-      periodEnd: Date;
-    };
+export interface TokenUsage {
+  remainingTokens: number;
+  limit: number;
+  used: number;
+  periodEnd: Date;
+}
 
-export async function recordTokenUsageOrFail(
+/**
+ * Adds tokens that have been used. They are always counted, also past the limit,
+ * since they are paid for and their number is not known until afterwards.
+ * incrementRequestUsageOrFail is what stops the next question.
+ */
+export async function recordTokenUsage(
   userId: string,
   { inputTokens, outputTokens }: { inputTokens: number; outputTokens: number },
-): Promise<TokenRecordResult> {
-  const total = inputTokens + outputTokens;
-  const db = getDb();
-
-  const result = await db.transaction(async (tx) => {
+): Promise<TokenUsage> {
+  return getDb().transaction(async (tx) => {
     const row = await lockCurrentUsagePeriod(tx, userId);
-
-    const limit = row.tokenLimit;
-    const used = row.tokensUsed;
-    const periodEndDate = row.periodEnd;
-
-    if (used + total > limit) {
-      return {
-        ok: false as const,
-        reason: "quota_exceeded" as const,
-        resource: "tokens" as const,
-        limit,
-        used,
-        periodEnd: periodEndDate,
-      };
-    }
-
-    const [updated] = await tx
+    const used = row.tokensUsed + inputTokens + outputTokens;
+    await tx
       .update(usagePeriods)
-      .set({
-        tokensUsed: used + total,
-        updatedAt: new Date(),
-      })
-      .where(eq(usagePeriods.id, row.id))
-      .returning({ tokensUsed: usagePeriods.tokensUsed });
-
-    if (!updated) throw new Error("Failed to record token usage");
-    const newUsed = updated.tokensUsed;
+      .set({ tokensUsed: used, updatedAt: new Date() })
+      .where(eq(usagePeriods.id, row.id));
     return {
-      ok: true as const,
-      remainingTokens: limit - newUsed,
-      limit,
-      used: newUsed,
-      periodEnd: periodEndDate,
+      remainingTokens: Math.max(0, row.tokenLimit - used),
+      limit: row.tokenLimit,
+      used,
+      periodEnd: row.periodEnd,
     };
   });
-
-  return result;
 }

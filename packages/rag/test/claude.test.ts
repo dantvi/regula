@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
-import { createClaudeAnswerer, sourceLabel, type AnswerSource } from "../src";
+import {
+  createClaudeAnswerer,
+  createClaudeRewriter,
+  sourceLabel,
+  type AnswerSource,
+} from "../src";
 
 const KEY = "test-key";
 
@@ -29,6 +34,44 @@ const message = (changes: object = {}) => ({
   ...changes,
 });
 
+/** The events that the API would stream for a message */
+function toEvents(body: any): string {
+  const { content, stop_reason, usage, ...rest } = body;
+  const events: any[] = [
+    {
+      type: "message_start",
+      message: {
+        ...rest,
+        content: [],
+        stop_reason: null,
+        usage: { ...usage, output_tokens: 1 },
+      },
+    },
+  ];
+  content.forEach((block: any, index: number) => {
+    const delta = (delta: object) =>
+      events.push({ type: "content_block_delta", index, delta });
+    const { text, citations = [], ...start } = block;
+    events.push({
+      type: "content_block_start",
+      index,
+      content_block: block.type === "text" ? { ...start, text: "" } : block,
+    });
+    for (const citation of citations) {
+      delta({ type: "citations_delta", citation });
+    }
+    if (text) delta({ type: "text_delta", text });
+    events.push({ type: "content_block_stop", index });
+  });
+  events.push(
+    { type: "message_delta", delta: { stop_reason }, usage },
+    { type: "message_stop" },
+  );
+  return events
+    .map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`)
+    .join("");
+}
+
 /** Starts a stand-in for the API that gives the replies in order. */
 async function setup(
   t: TestContext,
@@ -44,23 +87,28 @@ async function setup(
       body: JSON.parse(text),
     });
     const reply = replies[Math.min(requests.length, replies.length) - 1];
+    const streamed = !reply.status && requests.at(-1)!.body.stream;
     res.writeHead(reply.status ?? 200, {
-      "content-type": "application/json",
+      "content-type": streamed ? "text/event-stream" : "application/json",
       "retry-after-ms": "1",
     });
-    res.end(JSON.stringify(reply.body));
+    res.end(streamed ? toEvents(reply.body) : JSON.stringify(reply.body));
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   t.after(() => {
     server.closeAllConnections();
     server.close();
   });
-  const answerer = createClaudeAnswerer({
+  const options = {
     apiKey: KEY,
     model: "test-model",
     baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-  });
-  return { answerer, requests };
+  };
+  return {
+    answerer: createClaudeAnswerer(options),
+    rewriter: createClaudeRewriter(options),
+    requests,
+  };
 }
 
 test("sends the sources before the question, with citations on", async (t) => {
@@ -122,6 +170,58 @@ test("returns the text with the sources of each part", async (t) => {
     tokensIn: 10,
     tokensOut: 5,
   });
+});
+
+test("sends earlier turns first and passes on the text as it comes", async (t) => {
+  const { answerer, requests } = await setup(t, [
+    {
+      body: message({
+        content: [
+          { type: "text", text: "Högst " },
+          { type: "text", text: "85 dB." },
+        ],
+      }),
+    },
+  ]);
+  const texts: string[] = [];
+  await answerer.answer("Och för buller?", [source()], {
+    history: [{ question: "Asbest?", answer: "0,01." }],
+    onText: (text) => texts.push(text),
+  });
+  assert.deepEqual(texts, ["Högst ", "85 dB."]);
+  const { messages } = requests[0].body;
+  assert.deepEqual(messages.slice(0, 2), [
+    { role: "user", content: "Asbest?" },
+    { role: "assistant", content: "0,01." },
+  ]);
+  assert.equal(messages[2].content.at(-1).text, "Och för buller?");
+});
+
+test("rewrites a follow-up, or keeps it if the model gives nothing", async (t) => {
+  const history = [
+    { question: "Hur ofta besiktigas en kran?", answer: "Årligen." },
+  ];
+  const { rewriter, requests } = await setup(t, [
+    {
+      body: message({
+        content: [
+          { type: "text", text: " Hur ofta besiktigas en mobilkran?\n" },
+        ],
+      }),
+    },
+    { body: message({ stop_reason: "refusal", content: [] }) },
+  ]);
+  assert.deepEqual(await rewriter.rewrite("Och mobilkran?", history), {
+    question: "Hur ofta besiktigas en mobilkran?",
+    tokensIn: 10,
+    tokensOut: 5,
+  });
+  assert.deepEqual(JSON.parse(requests[0].body.messages[0].content), {
+    history,
+    question: "Och mobilkran?",
+  });
+  const refused = await rewriter.rewrite("Och mobilkran?", history);
+  assert.equal(refused.question, "Och mobilkran?");
 });
 
 test("tells when the answer was refused or cut off", async (t) => {

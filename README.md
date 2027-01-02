@@ -1,6 +1,6 @@
 # regula
 
-> **Status: paused, work in progress.** Built: accounts, sessions, per-user quotas on PostgreSQL, structured logging, ingestion and semantic search of the AFS regulations, and answers with sources in the terminal. Not built yet: the chat in the API and web app, and the SCB integration.
+> **Status: paused, work in progress.** Built: accounts, sessions, per-user quotas on PostgreSQL, structured logging, ingestion and semantic search of the AFS regulations, and a chat API that answers with sources. Not built yet: the chat in the web app, and the SCB integration.
 
 Regula is meant to become a policy and data copilot for Swedish public regulations and statistics.
 
@@ -8,7 +8,7 @@ Regula is meant to become a policy and data copilot for Swedish public regulatio
 
 This project is organized as a public monorepo using pnpm workspaces:
 
-- **apps/api**: Backend service. Auth, sessions, settings and quotas are built
+- **apps/api**: Backend service. Auth, sessions, settings, quotas and the chat API are built
 - **apps/web**: Next.js/React frontend. A status page and a simple auth page
 - **packages/config**: Configuration loader with validation
 - **packages/shared**: Shared types and utilities
@@ -128,6 +128,28 @@ pnpm --filter @regula/api eval claude-sonnet-5-6
 
 This asks every question in `packages/evals` and costs about 1 US dollar for Sonnet and 3 for all three. It prints a summary and writes the answers to `artifacts/answers.md`. The program only checks sources and key facts, so read the answers too.
 
+### Chat API
+
+With the API running and both keys in `.env`, logged-in users can ask questions. See "Auth testing" below for how to get `cookies.txt`.
+
+| Request                            | Does                                              |
+| ---------------------------------- | ------------------------------------------------- |
+| `POST /conversations`              | Asks the first question in a new conversation     |
+| `POST /conversations/:id/messages` | Asks a follow-up question                         |
+| `GET /conversations`               | Lists the 100 latest conversations                |
+| `GET /conversations/:id`           | Gets a conversation with its messages and sources |
+| `DELETE /conversations/:id`        | Deletes a conversation for good                   |
+
+```bash
+curl -N -b cookies.txt -X POST http://localhost:3001/conversations \
+  -H "Content-Type: application/json" \
+  -d '{"question":"Hur ofta ska en kran besiktigas?"}'
+```
+
+The answer comes as server-sent events: `text` for each piece as it is written, then `done` with the saved answer and its sources, or `error` with a code. An answer that fails is not saved. If the client disconnects, the answer is still finished and saved. A question can have at most 2,000 characters, and each user can have one question answered at a time.
+
+Follow-up questions are first rewritten so that they can be searched for, by `REWRITE_MODEL` (default `claude-haiku-5-5`). The models see the five latest questions and answers. Conversations are stored unencrypted in the database until they are deleted.
+
 ### Tests
 
 With the database running and the packages built (steps 3 and 4 above):
@@ -219,10 +241,11 @@ curl -b cookies.txt -X POST http://localhost:3001/auth/logout
 
 ### Quota and usage
 
-Authenticated endpoints that consume quota (e.g. `PATCH /settings`) are limited per user per period. Defaults: 200 requests per 30 days. Configure in `.env`:
+Authenticated endpoints that consume quota (e.g. `PATCH /settings`) are limited per user per period. Defaults: 200 requests per 30 days. Questions also need tokens: 100,000 per period, which is roughly 15 questions. Configure in `.env`:
 
 - `QUOTA_PERIOD_DAYS` (default: 30)
 - `DEMO_REQUEST_LIMIT` (default: 200). Set to a small value (e.g. `2`) to test quota quickly.
+- `DEMO_TOKEN_LIMIT` (default: 100000)
 
 **Check current usage (does not consume quota)**
 
@@ -230,7 +253,9 @@ Authenticated endpoints that consume quota (e.g. `PATCH /settings`) are limited 
 curl -b cookies.txt http://localhost:3001/usage/me
 ```
 
-Response shape: `period_start`, `period_end`, `request_limit`, `requests_used`, `remaining_requests`.
+Response shape: `period_start`, `period_end`, `request_limit`, `requests_used`, `remaining_requests`, `token_limit`, `tokens_used`, `remaining_tokens`.
+
+The number of tokens is only known when an answer is finished, so the last question can go past the limit. It is counted in full, and the next question gets 429 with `resource` set to `tokens`. A changed limit applies from the user's next period.
 
 **Trigger quota (429)**
 

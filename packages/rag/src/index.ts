@@ -10,7 +10,15 @@ export {
   sourceLabel,
   type Answer,
   type Answerer,
+  type AnswerOptions,
   type AnswerPart,
   type AnswerSource,
+  type Rewriter,
+  type Rewritten,
+  type Turn,
 } from "./answerer";
-export { createClaudeAnswerer, type ClaudeOptions } from "./claude";
+export {
+  createClaudeAnswerer,
+  createClaudeRewriter,
+  type ClaudeOptions,
+} from "./claude";

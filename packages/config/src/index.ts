@@ -18,6 +18,8 @@ export interface Config {
   /** Only needed for answering questions */
   anthropicApiKey: string | undefined;
   answerModel: string;
+  /** Turns follow-up questions into complete ones before the search */
+  rewriteModel: string;
 }
 
 export function loadConfig(): Config {
@@ -59,5 +61,6 @@ export function loadConfig(): Config {
     embeddingModel: process.env.EMBEDDING_MODEL || "text-embedding-3-large",
     anthropicApiKey: process.env.ANTHROPIC_API_KEY || undefined,
     answerModel: process.env.ANSWER_MODEL || "claude-sonnet-5-6",
+    rewriteModel: process.env.REWRITE_MODEL || "claude-haiku-5-5",
   };
 }

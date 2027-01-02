@@ -84,13 +84,13 @@ test("parallel first requests share one period", async () => {
       api.request("GET", "/usage/me", { cookie }),
     ]);
     assert.equal(patches.filter((r) => r.status === 200).length, 2);
-    assert.equal(tokens.filter((r) => r.status === 200).length, 2);
+    assert.equal(tokens.filter((r) => r.status === 200).length, 3);
     const { rows } = await api.query(
       `SELECT requests_used, tokens_used FROM usage_periods
        WHERE user_id = (SELECT id FROM users WHERE email = $1)`,
       [email],
     );
-    assert.deepEqual(rows, [{ requests_used: 2, tokens_used: 100 }]);
+    assert.deepEqual(rows, [{ requests_used: 2, tokens_used: 150 }]);
   }
 });
 
@@ -109,15 +109,13 @@ test("an ended period is replaced by a new one", async () => {
   assert.equal(body.requests_used, 1);
 });
 
-test("tokens can be used up to the limit but not past it", async () => {
+test("tokens past the limit are counted too", async () => {
   const cookie = await api.register("tokens@example.com");
   assert.equal((await addTokens(cookie, 60, 30)).body.remaining_tokens, 10);
 
   const over = await addTokens(cookie, 11, 0);
-  assert.equal(over.status, 429);
-  assert.equal(over.body.error.params.resource, "tokens");
-  assert.equal(over.body.error.params.used, 90);
-
-  assert.equal((await addTokens(cookie, 5, 5)).body.remaining_tokens, 0);
+  assert.equal(over.status, 200);
+  assert.equal(over.body.tokens_used, 101);
+  assert.equal(over.body.remaining_tokens, 0);
   assert.equal((await addTokens(cookie, -1, 5)).status, 400);
 });

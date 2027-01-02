@@ -6,7 +6,7 @@ import { sendJson, sendError, parseJson } from "../utils/http";
 import type { AuthRequest } from "../middleware/auth";
 import { loadAuth } from "../middleware/auth";
 import { ensureCurrentUsagePeriod } from "../usage/period";
-import { recordTokenUsageOrFail } from "../usage/enforce";
+import { recordTokenUsage } from "../usage/enforce";
 
 interface DebugAddTokensBody {
   inputTokens?: number;
@@ -93,20 +93,10 @@ export async function handleDebugAddTokens(
     return;
   }
 
-  const result = await recordTokenUsageOrFail(req.user!.id, {
+  const result = await recordTokenUsage(req.user!.id, {
     inputTokens,
     outputTokens,
   });
-
-  if (!result.ok) {
-    sendError(res, 429, "quota.exceeded", {
-      resource: result.resource,
-      limit: result.limit,
-      used: result.used,
-      period_end: result.periodEnd.toISOString(),
-    });
-    return;
-  }
 
   sendJson(res, 200, {
     ok: true,
