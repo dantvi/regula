@@ -1,0 +1,44 @@
+/** Answers questions from search results. Implement this to use another model. */
+export interface Answerer {
+  readonly model: string;
+  answer(question: string, sources: AnswerSource[]): Promise<Answer>;
+}
+
+export interface AnswerSource {
+  identifier: string;
+  title: string;
+  /** General recommendations are guidance, not requirements */
+  binding: boolean;
+  chapter: string | null;
+  heading: string | null;
+  section: string | null;
+  url: string;
+  content: string;
+}
+
+export interface Answer {
+  /** The answer in order. Joined together, the texts are the whole answer. */
+  parts: AnswerPart[];
+  /**
+   * "refused" means that the provider's safety filter stopped the answer, and
+   * "cut_off" that it became too long. Neither is a usable answer.
+   */
+  status: "complete" | "refused" | "cut_off";
+  tokensIn: number;
+  tokensOut: number;
+}
+
+export interface AnswerPart {
+  text: string;
+  /** Indexes of the sources that support the text. Empty if it has no source. */
+  sources: number[];
+}
+
+/** Where a source is found, such as "AFS 2023:10, 2 kap. Buller, 4 §". */
+export function sourceLabel(
+  source: Pick<AnswerSource, "identifier" | "chapter" | "section" | "binding">,
+): string {
+  const { identifier, chapter, section, binding } = source;
+  const place = [identifier, chapter, section].filter(Boolean).join(", ");
+  return binding ? place : `${place} (allmänna råd)`;
+}

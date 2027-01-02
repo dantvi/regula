@@ -1,6 +1,6 @@
 # regula
 
-> **Status: paused, work in progress.** Built: accounts, sessions, per-user quotas on PostgreSQL, structured logging, and ingestion and semantic search of the AFS regulations. Not built yet: answers with sources (RAG), the SCB integration and evaluation. Those packages are placeholders.
+> **Status: paused, work in progress.** Built: accounts, sessions, per-user quotas on PostgreSQL, structured logging, ingestion and semantic search of the AFS regulations, and answers with sources in the terminal. Not built yet: the chat in the API and web app, and the SCB integration.
 
 Regula is meant to become a policy and data copilot for Swedish public regulations and statistics.
 
@@ -12,11 +12,11 @@ This project is organized as a public monorepo using pnpm workspaces:
 - **apps/web**: Next.js/React frontend. A status page and a simple auth page
 - **packages/config**: Configuration loader with validation
 - **packages/shared**: Shared types and utilities
-- **packages/rag**: Embedding models. Generating answers is not built
+- **packages/rag**: Embedding models, and answers from search results
 - **packages/ingestion**: Fetches and parses AFS, the Swedish work environment regulations
 - **packages/scb**: SCB (Statistics Sweden) API integration (placeholder)
 - **packages/observability**: Structured JSON logging. Tracing is not built
-- **packages/evals**: Evaluation framework (placeholder)
+- **packages/evals**: Questions with known answers, and scoring
 
 ## Tech Stack
 
@@ -107,6 +107,26 @@ pnpm --filter @regula/api search "När måste man ha hörselskydd?"
 The model is `text-embedding-3-large`, shortened to 1536 dimensions. Set `EMBEDDING_MODEL` to use another OpenAI model that supports that size, then run `embed` again. For another provider, implement `Embedder` in `packages/rag`.
 
 Search only covers regulations that apply today. It warns if some of their chunks have no vector yet, since those cannot be found.
+
+### Answers with sources
+
+These commands also need `ANTHROPIC_API_KEY` in `.env`:
+
+```bash
+pnpm --filter @regula/api ask "När måste man ha hörselskydd?"
+```
+
+The question is searched as above, and Claude answers from the eight best sections. For limit values it also gets the codes and notes that the list refers to. Each claim is followed by its source. The question is sent to both OpenAI and Anthropic. Answers can be wrong and are not legal advice.
+
+Set `ANSWER_MODEL` to use another Claude model. For another provider, implement `Answerer` in `packages/rag`.
+
+To compare models, name them, or leave them out to compare Haiku, Sonnet and Opus:
+
+```bash
+pnpm --filter @regula/api eval claude-sonnet-5-6
+```
+
+This asks every question in `packages/evals` and costs about 1 US dollar for Sonnet and 3 for all three. It prints a summary and writes the answers to `artifacts/answers.md`. The program only checks sources and key facts, so read the answers too.
 
 ### Tests
 

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import type { Regulation } from "@regula/ingestion";
-import { EMBEDDING_DIMENSIONS, type Embedder } from "@regula/rag";
+import {
+  EMBEDDING_DIMENSIONS,
+  type Answerer,
+  type Embedder,
+} from "@regula/rag";
 import { startApi, type TestApi } from "./helpers";
 
 let api: TestApi;
@@ -169,4 +173,107 @@ test("search tells how many chunks that apply it could not search", async () => 
   const found = await searchChunks(embedder, "buller", { date: "2027-01-01" });
   assert.equal(found.results.length, 1);
   assert.equal(found.notSearched, 2);
+});
+
+test("limit values come with the codes and notes they refer to", async () => {
+  const { embedChunks } = await import("../src/ingest/embed");
+  const { findSources } = await import("../src/answer/answer");
+  const { storeRegulation } = await import("../src/ingest/store");
+  const section = (heading: string, content: string, general = false) => ({
+    kind: general ? ("general_recommendation" as const) : ("appendix" as const),
+    chapter: null,
+    heading: `Bilaga 1 > ${heading}`,
+    section: "Bilaga 1",
+    url: "https://www.av.se/1/#bilaga1",
+    content,
+  });
+  const regulation = {
+    title: "Testföreskrifter",
+    url: "https://www.av.se/1/",
+    amendedThrough: null,
+    effectiveFrom: "2025-01-01",
+    repealedFrom: null,
+  };
+  await storeRegulation({
+    ...regulation,
+    identifier: "AFS 2099:1",
+    sections: [
+      section("Definitioner", "Begrepp: Nivågränsvärde\nBetydelse: 8 timmar."),
+      section("Anmärkningar", "Förkortning: C\nFörklaring: Cancer."),
+      section("Anmärkningar", "Förkortning: SH\nFörklaring: Hud."),
+      section("Anmärkningar", "Förkortning: SL\nFörklaring: Luftvägar."),
+      section("Gränsvärdeslistan", "Ämne: Asbest\nAnm: SH,L\nNoter: 2, 23"),
+      section(
+        "Noter till gränsvärdeslistan",
+        "Inledning.\n1. Ett.\n2. Två.\n  - a\n  - b\n3. Tre.",
+      ),
+      section(
+        "Noter till gränsvärdeslistan",
+        "Allmänna råd\n23. Tjugotre.",
+        true,
+      ),
+      // With the row, these fill the eight search results
+      ...Array.from({ length: 7 }, (_, i) => section("Annat", `Asbest ${i}`)),
+    ],
+  });
+  // The same codes in another regulation mean something else
+  await storeRegulation({
+    ...regulation,
+    identifier: "AFS 2099:2",
+    sections: [section("Anmärkningar", "Förkortning: SH\nFörklaring: Annat.")],
+  });
+  const { embedder } = fakeEmbedder();
+  await embedChunks(embedder);
+
+  const { sources } = await findSources(embedder, "asbest");
+  assert.deepEqual(
+    sources
+      .filter((s) => !/^(Ämne: )?Asbest/.test(s.content))
+      .map((s) => [s.content, s.binding]),
+    [
+      ["Begrepp: Nivågränsvärde\nBetydelse: 8 timmar.", true],
+      ["Förkortning: SH\nFörklaring: Hud.", true],
+      ["Förkortning: SL\nFörklaring: Luftvägar.", true],
+      ["2. Två.\n  - a\n  - b", true],
+      ["23. Tjugotre.", false],
+    ],
+  );
+});
+
+test("questions are answered from the sections that were found", async () => {
+  const { embedChunks } = await import("../src/ingest/embed");
+  const { answerQuestion } = await import("../src/answer/answer");
+  const { embedder } = fakeEmbedder();
+  const asked: { question: string; contents: string[] }[] = [];
+  const answerer: Answerer = {
+    model: "fake",
+    async answer(question, sources) {
+      asked.push({ question, contents: sources.map((s) => s.content) });
+      assert.equal(sources[0].binding, true);
+      assert.equal(sources[0].url, "https://www.av.se/1/#2");
+      return {
+        parts: [{ text: "Svar", sources: [0] }],
+        status: "complete",
+        tokensIn: 1,
+        tokensOut: 1,
+      };
+    },
+  };
+
+  const empty = await answerQuestion(embedder, answerer, "asbest?");
+  assert.equal(empty.answer, null);
+  assert.equal(asked.length, 0);
+
+  await store(1, ["Buller", "Asbest"]);
+  await embedChunks(embedder);
+  const { answer, sources } = await answerQuestion(
+    embedder,
+    answerer,
+    "asbest?",
+  );
+  assert.equal(answer?.parts[0].text, "Svar");
+  assert.equal(sources.length, 2);
+  assert.deepEqual(asked, [
+    { question: "asbest?", contents: ["Asbest", "Buller"] },
+  ]);
 });

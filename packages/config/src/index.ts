@@ -15,6 +15,9 @@ export interface Config {
   /** Only needed for embedding and search */
   openaiApiKey: string | undefined;
   embeddingModel: string;
+  /** Only needed for answering questions */
+  anthropicApiKey: string | undefined;
+  answerModel: string;
 }
 
 export function loadConfig(): Config {
@@ -54,5 +57,7 @@ export function loadConfig(): Config {
     demoTokenLimit,
     openaiApiKey: process.env.OPENAI_API_KEY || undefined,
     embeddingModel: process.env.EMBEDDING_MODEL || "text-embedding-3-large",
+    anthropicApiKey: process.env.ANTHROPIC_API_KEY || undefined,
+    answerModel: process.env.ANSWER_MODEL || "claude-sonnet-5-6",
   };
 }
