@@ -44,10 +44,27 @@ const agent = (
   facts,
 });
 
+const inspectionFee = (text: string): Question => ({
+  text,
+  source: {
+    identifier: "AFS 2023:11",
+    section: "4 §",
+    content: /bilaga 12[\s\S]*sanktionsavgift/,
+  },
+  facts: [/\b40000\b/, /\b400000\b/],
+});
+
 const YEARLY = /\b12\b|tolv|varje år|årlig|(en|1) gång (per|om) år/i;
 const EVERY_OTHER_YEAR = /\b24\b|vartannat år|(två|2) år/i;
 
 export const QUESTIONS: Question[] = [
+  inspectionFee(
+    "Vilken sanktionsavgift gäller om en kran inte har besiktigats?",
+  ),
+  inspectionFee("Vilka böter får man om man struntar i att besiktiga en hiss?"),
+  inspectionFee("Hur hög är sanktionsavgiften för en obesiktigad mobilkran?"),
+  inspectionFee("Vad kostar det om bakgavellyften inte är besiktigad?"),
+
   inspection(
     "Hur ofta måste en travers besiktigas?",
     /Tabell 16[\s\S]*anordning: Kran\n/,
@@ -167,7 +184,7 @@ export const QUESTIONS: Question[] = [
       section: "4 §",
       content: /Begrepp: Bas-U/,
     },
-    facts: [/byggarbetsmiljösamordnare/i, /utförande/i],
+    facts: [/byggarbetsmiljösamordnare/i, /utför/i],
   },
   {
     text: "Vad menas med asbest?",

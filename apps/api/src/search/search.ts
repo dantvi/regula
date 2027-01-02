@@ -15,6 +15,10 @@ import {
 } from "drizzle-orm";
 import { getDb } from "../db";
 import { chunks, documents } from "../db/schema";
+import { findLinked } from "./linked";
+
+/** How many of the closest sections to look for links between */
+const LINK_RANGE = 30;
 
 export interface SearchResult {
   identifier: string;
@@ -40,6 +44,7 @@ export interface SearchResponse {
 }
 
 export interface SearchOptions {
+  /** Linked sections can come in addition. See findLinked. */
   limit?: number;
   /** Only regulations that apply on this ISO date. Defaults to today in Sweden. */
   date?: string;
@@ -52,7 +57,10 @@ function todayInSweden(): string {
   });
 }
 
-/** Finds the sections closest in meaning to the query. */
+/**
+ * Finds the sections closest in meaning to the query, followed by sections that
+ * are linked through an appendix.
+ */
 export async function searchChunks(
   embedder: Embedder,
   query: string,
@@ -68,7 +76,7 @@ export async function searchChunks(
 
   // Without an index this compares every chunk, which is exact and fast
   // enough for a few thousand
-  const results = await getDb()
+  const closest = await getDb()
     .select({
       identifier: documents.identifier,
       title: documents.title,
@@ -84,7 +92,8 @@ export async function searchChunks(
     .innerJoin(documents, eq(documents.id, chunks.documentId))
     .where(and(eq(chunks.embeddingModel, embedder.model), applies))
     .orderBy(asc(distance))
-    .limit(limit);
+    .limit(Math.max(limit, LINK_RANGE));
+  const results = [...closest.slice(0, limit), ...findLinked(closest, limit)];
 
   const [missing] = await getDb()
     .select({ count: count() })

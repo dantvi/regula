@@ -19,7 +19,10 @@ export function answerText(answer: Answer): string {
   return answer.parts.map((part) => part.text).join("");
 }
 
-function matches(source: AnswerSource, expected: ExpectedSource): boolean {
+export function matches(
+  source: AnswerSource,
+  expected: ExpectedSource,
+): boolean {
   return (
     (!expected.identifier || source.identifier === expected.identifier) &&
     (!expected.section || source.section === expected.section) &&

@@ -212,11 +212,17 @@ test("rewrites a follow-up, or keeps it if the model gives nothing", async (t) =
     {
       body: message({
         content: [
-          { type: "text", text: " Hur ofta besiktigas en mobilkran?\n" },
+          {
+            type: "text",
+            text: '{"question": " Hur ofta besiktigas en mobilkran?"}',
+          },
         ],
       }),
     },
     { body: message({ stop_reason: "refusal", content: [] }) },
+    ...["Frågan gäller kranar:", '{"question": " "}', "null"].map((text) => ({
+      body: message({ content: [{ type: "text", text }] }),
+    })),
   ]);
   assert.deepEqual(await rewriter.rewrite("Och mobilkran?", history), {
     question: "Hur ofta besiktigas en mobilkran?",
@@ -228,9 +234,13 @@ test("rewrites a follow-up, or keeps it if the model gives nothing", async (t) =
     history,
     question: "Och mobilkran?",
   });
-  const refused = await rewriter.rewrite("Och mobilkran?", history);
-  assert.equal(refused.question, "Och mobilkran?");
-  assert.equal(refused.succeeded, false);
+  assert.equal(requests[0].body.output_config.format.type, "json_schema");
+  for (let i = 1; i < 5; i++) {
+    const kept = await rewriter.rewrite("Och mobilkran?", history);
+    assert.equal(kept.question, "Och mobilkran?");
+    assert.equal(kept.succeeded, false);
+  }
+  assert.equal(requests.length, 5);
 });
 
 test("gives up on a rewrite that never comes", async (t) => {

@@ -116,7 +116,7 @@ These commands also need `ANTHROPIC_API_KEY` in `.env`:
 pnpm --filter @regula/api ask "När måste man ha hörselskydd?"
 ```
 
-The question is searched as above, and Claude answers from the eight best sections. For limit values it also gets the codes and notes that the list refers to. Each claim is followed by its source. The question is sent to both OpenAI and Anthropic. Answers can be wrong and are not legal advice.
+The question is searched as above, and Claude answers from the eight best sections. If a rule refers to an appendix and both match the question fairly well, they are added together. For limit values it also gets the codes and notes that the list refers to. Each claim is followed by its source. The question is sent to both OpenAI and Anthropic. Answers can be wrong and are not legal advice.
 
 Set `ANSWER_MODEL` to use another Claude model. For another provider, implement `Answerer` in `packages/rag`.
 
@@ -127,6 +127,12 @@ pnpm --filter @regula/api eval claude-sonnet-5-6
 ```
 
 This asks every question in `packages/evals` and costs about 1 US dollar for Sonnet and 3 for all three. It prints a summary and writes the answers to `artifacts/answers.md`. The program only checks sources and key facts, so read the answers too.
+
+To measure whether rewriting follow-up questions helps the search (less than 1 cent):
+
+```bash
+pnpm --filter @regula/api eval:follow-ups
+```
 
 ### Chat API
 
