@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
-import { EMBEDDING_DIMENSIONS, type Answer, type Turn } from "@regula/rag";
+import {
+  AnswerError,
+  EMBEDDING_DIMENSIONS,
+  type Answer,
+  type Turn,
+} from "@regula/rag";
 import type { ChatServices } from "../src/chat/ask";
 import { startApi, type TestApi } from "./helpers";
 
@@ -45,7 +50,12 @@ const services: ChatServices = {
   },
   rewriter: {
     async rewrite(question) {
-      return { question: `hel: ${question}`, tokensIn: 4, tokensOut: 1 };
+      return {
+        question: `hel: ${question}`,
+        succeeded: true,
+        tokensIn: 4,
+        tokensOut: 1,
+      };
     },
   },
 };
@@ -230,7 +240,7 @@ test("other users' conversations cannot be found", async () => {
 
 test("bad questions are rejected without using the quota", async () => {
   const cookie = await api.register("bad@example.com");
-  for (const question of [undefined, 1, "", "   ", "a".repeat(2001)]) {
+  for (const question of [undefined, 1, "", "   ", "a\0b", "a".repeat(2001)]) {
     assert.equal((await ask(cookie, question)).status, 400);
   }
   assert.equal((await usage(cookie)).requests_used, 0);
@@ -269,9 +279,18 @@ test("an answer that is refused or fails is not saved", async () => {
   assert.deepEqual(failed.events, [
     { name: "error", data: { error: { code: "system.internal" } } },
   ]);
+  assert.equal((await usage(cookie)).tokens_used, 40);
+  // What it used before it broke off is counted
+  reply = async () => {
+    throw new AnswerError(20, 1, new Error("broken"));
+  };
+  assert.equal((await ask(cookie, "Hur?")).last.error.code, "system.internal");
+  assert.equal((await usage(cookie)).tokens_used, 61);
+  reply = async () =>
+    answer({ parts: [{ text: " ", sources: [] }], tokensIn: 0 });
+  assert.equal((await ask(cookie, "Hur?")).last.error.code, "system.internal");
   const { body } = await api.request("GET", "/conversations", { cookie });
   assert.deepEqual(body.conversations, []);
-  assert.equal((await usage(cookie)).tokens_used, 40);
   // Neither blocks the next question
   reply = async () => answer();
   assert.equal((await ask(cookie, "Hur högt?")).events.at(-1)!.name, "done");

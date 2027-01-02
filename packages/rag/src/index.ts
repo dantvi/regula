@@ -7,6 +7,7 @@ export {
 } from "./embedder";
 export { createOpenAiEmbedder, type OpenAiOptions } from "./openai";
 export {
+  AnswerError,
   sourceLabel,
   type Answer,
   type Answerer,

@@ -15,6 +15,21 @@ export interface AnswerOptions {
   onText?: (text: string) => void;
 }
 
+/**
+ * Thrown when an answer fails after the provider has started on it. The tokens
+ * are those known by then, so the real number can be higher.
+ */
+export class AnswerError extends Error {
+  constructor(
+    readonly tokensIn: number,
+    readonly tokensOut: number,
+    cause: unknown,
+  ) {
+    super("The answer failed before it was finished", { cause });
+    this.name = "AnswerError";
+  }
+}
+
 export interface Turn {
   question: string;
   answer: string;
@@ -29,7 +44,9 @@ export interface Rewriter {
 }
 
 export interface Rewritten {
+  /** The original question if the model gave nothing usable */
   question: string;
+  succeeded: boolean;
   tokensIn: number;
   tokensOut: number;
 }

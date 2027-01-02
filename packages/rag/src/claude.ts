@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
+  AnswerError,
   sourceLabel,
   type Answer,
   type Answerer,
@@ -15,6 +16,8 @@ const MAX_TOKENS = 16_000;
 const TIMEOUT_MS = 120_000;
 /** For the whole answer, with retries, since a stream can stall midway */
 const TOTAL_TIMEOUT_MS = 180_000;
+/** Also with retries. Normally takes a second or two. */
+const REWRITE_TIMEOUT_MS = 30_000;
 
 const INSTRUCTIONS = `You answer questions about Swedish work environment regulations (AFS) from the Swedish Work Environment Authority. The search results in the message are the sections that best match the question. They are excerpts, so the regulations may say more than you can see.
 
@@ -57,23 +60,27 @@ export function createClaudeRewriter(options: ClaudeOptions): Rewriter {
   const client = createClient(options);
   return {
     async rewrite(question, history) {
-      const response = await client.messages.create({
-        model: options.model,
-        max_tokens: 4_000,
-        output_config: { effort: "low" },
-        system: REWRITE_INSTRUCTIONS,
-        messages: [
-          { role: "user", content: JSON.stringify({ history, question }) },
-        ],
-      });
+      const response = await client.messages.create(
+        {
+          model: options.model,
+          max_tokens: 4_000,
+          output_config: { effort: "low" },
+          system: REWRITE_INSTRUCTIONS,
+          messages: [
+            { role: "user", content: JSON.stringify({ history, question }) },
+          ],
+        },
+        { signal: AbortSignal.timeout(REWRITE_TIMEOUT_MS) },
+      );
       const text = toParts(response.content)
         .map((part) => part.text)
         .join("")
         .trim();
       // Searching for the original is better than not answering at all
-      const usable = response.stop_reason === "end_turn" && text;
+      const succeeded = response.stop_reason === "end_turn" && text !== "";
       return {
-        question: usable ? text : question,
+        question: succeeded ? text : question,
+        succeeded,
         tokensIn: response.usage.input_tokens,
         tokensOut: response.usage.output_tokens,
       };
@@ -108,13 +115,22 @@ export function createClaudeAnswerer(options: ClaudeOptions): Answerer {
         { signal: AbortSignal.timeout(TOTAL_TIMEOUT_MS) },
       );
       if (onText) stream.on("text", (text) => onText(text));
-      const response = await stream.finalMessage();
-      return {
-        parts: toParts(response.content),
-        status: toStatus(response.stop_reason),
-        tokensIn: response.usage.input_tokens,
-        tokensOut: response.usage.output_tokens,
-      };
+      let usage: Anthropic.Usage | undefined;
+      stream.on("streamEvent", (_event, message) => {
+        usage = message.usage;
+      });
+      try {
+        const response = await stream.finalMessage();
+        return {
+          parts: toParts(response.content),
+          status: toStatus(response.stop_reason),
+          tokensIn: response.usage.input_tokens,
+          tokensOut: response.usage.output_tokens,
+        };
+      } catch (error) {
+        if (!usage) throw error; // Nothing was used
+        throw new AnswerError(usage.input_tokens, usage.output_tokens, error);
+      }
     },
   };
 }

@@ -1,4 +1,10 @@
-import type { Answerer, Embedder, Rewriter, Turn } from "@regula/rag";
+import {
+  AnswerError,
+  type Answerer,
+  type Embedder,
+  type Rewriter,
+  type Turn,
+} from "@regula/rag";
 import type { AuthUser, ErrorCode } from "@regula/shared";
 import { answerQuestion } from "../answer/answer";
 import { toCited } from "../answer/cited";
@@ -39,7 +45,10 @@ export type AskResult =
   | { ok: true; conversation: Conversation; message: Message }
   | { ok: false; code: ErrorCode };
 
-/** Answers and saves a question. All tokens count, also without an answer. */
+/**
+ * Answers and saves a question. All known tokens count, also if it fails or
+ * cannot be answered.
+ */
 export async function ask(
   { embedder, answerer, rewriter }: ChatServices,
   { user, conversationId, turns, question, onText }: Ask,
@@ -62,6 +71,9 @@ export async function ask(
     const rewritten = await rewriter.rewrite(question, history);
     await count(rewritten);
     searchFor = rewritten.question;
+    if (!rewritten.succeeded) {
+      logger.warn("Follow-up question was searched for without rewriting");
+    }
   }
 
   const { answer, sources, notSearched } = await answerQuestion(
@@ -69,7 +81,10 @@ export async function ask(
     answerer,
     question,
     { searchFor, history, onText },
-  );
+  ).catch(async (error) => {
+    if (error instanceof AnswerError) await count(error);
+    throw error;
+  });
   if (notSearched > 0) {
     logger.warn("Some chunks have no vector and were not searched", {
       not_searched: notSearched,
@@ -79,6 +94,11 @@ export async function ask(
   await count(answer);
   if (answer.status !== "complete") {
     return { ok: false, code: `answer.${answer.status}` };
+  }
+
+  // Would look like a success, and cannot be sent as history
+  if (!answer.parts.some((part) => part.text.trim())) {
+    throw new Error("The answer was empty");
   }
 
   const saved = await saveTurn({

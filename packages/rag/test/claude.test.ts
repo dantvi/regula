@@ -3,6 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import {
+  AnswerError,
   createClaudeAnswerer,
   createClaudeRewriter,
   sourceLabel,
@@ -75,7 +76,7 @@ function toEvents(body: any): string {
 /** Starts a stand-in for the API that gives the replies in order. */
 async function setup(
   t: TestContext,
-  replies: { status?: number; body: unknown }[],
+  replies: { status?: number; body: unknown; fails?: "breaks" | "hangs" }[],
 ) {
   const requests: { url?: string; auth?: string; body: any }[] = [];
   const server = http.createServer(async (req, res) => {
@@ -87,11 +88,17 @@ async function setup(
       body: JSON.parse(text),
     });
     const reply = replies[Math.min(requests.length, replies.length) - 1];
+    if (reply.fails === "hangs") return;
     const streamed = !reply.status && requests.at(-1)!.body.stream;
     res.writeHead(reply.status ?? 200, {
       "content-type": streamed ? "text/event-stream" : "application/json",
       "retry-after-ms": "1",
     });
+    if (reply.fails === "breaks") {
+      const [start] = toEvents(reply.body).split("event: message_delta");
+      res.write(start, () => res.destroy());
+      return;
+    }
     res.end(streamed ? toEvents(reply.body) : JSON.stringify(reply.body));
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
@@ -213,6 +220,7 @@ test("rewrites a follow-up, or keeps it if the model gives nothing", async (t) =
   ]);
   assert.deepEqual(await rewriter.rewrite("Och mobilkran?", history), {
     question: "Hur ofta besiktigas en mobilkran?",
+    succeeded: true,
     tokensIn: 10,
     tokensOut: 5,
   });
@@ -222,6 +230,29 @@ test("rewrites a follow-up, or keeps it if the model gives nothing", async (t) =
   });
   const refused = await rewriter.rewrite("Och mobilkran?", history);
   assert.equal(refused.question, "Och mobilkran?");
+  assert.equal(refused.succeeded, false);
+});
+
+test("gives up on a rewrite that never comes", async (t) => {
+  const { rewriter } = await setup(t, [{ body: null, fails: "hangs" }]);
+  const timeout = AbortSignal.timeout;
+  const limits: number[] = [];
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    limits.push(ms);
+    return timeout.call(AbortSignal, 50);
+  });
+  await assert.rejects(rewriter.rewrite("?", []));
+  assert.deepEqual(limits, [30_000]);
+});
+
+test("an answer that breaks off tells what it has used", async (t) => {
+  const { answerer } = await setup(t, [{ body: message(), fails: "breaks" }]);
+  await assert.rejects(answerer.answer("?", [source()]), (error) => {
+    assert.ok(error instanceof AnswerError);
+    assert.equal(error.tokensIn, 10);
+    assert.equal(error.tokensOut, 1);
+    return true;
+  });
 });
 
 test("tells when the answer was refused or cut off", async (t) => {

@@ -96,6 +96,7 @@ async function readQuestion(req: AuthRequest): Promise<string | null> {
     const body = await parseJson<{ question?: unknown } | null>(req);
     const question = body?.question;
     if (typeof question !== "string") return null;
+    if (question.includes("\0")) return null; // PostgreSQL cannot store it
     const text = question.trim();
     return text && text.length <= MAX_QUESTION_LENGTH ? text : null;
   } catch {
